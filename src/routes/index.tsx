@@ -1,4 +1,4 @@
-import napolcomSeal from'../assets/napolcom.png'
+import napolcomSeal from '../assets/napolcom.png'
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Bot, CheckSquare, Plus, Diamond } from "lucide-react";
