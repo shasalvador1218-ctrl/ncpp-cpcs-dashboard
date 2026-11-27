@@ -18,8 +18,8 @@ export const Route = createFileRoute("/")({
 });
 
 const rows = [
-  { icon: Plus, area: "Regional Draft Upload", data: "Regional self-check CSOP reports", caps: true },
-  { icon: CheckSquare, area: "Official Matrix Tab", data: "Final, human-validated records", caps: false },
+  { icon: Plus, area: "Regional Pre Submission Upload", data: "Regional Office self-check CSOP reports", caps: true },
+  { icon: CheckSquare, area: "Official Regional Submission Matrix Tab", data: "Final human-validated records Regional ", caps: false },
   { icon: Bot, area: "Intelligent Data Review Tab", data: "AI previews, cross-references, draft summaries", caps: false },
 ];
 
