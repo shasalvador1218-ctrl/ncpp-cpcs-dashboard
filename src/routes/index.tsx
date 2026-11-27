@@ -1,0 +1,87 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import seal from "@/assets/npc_seal.png.asset.json";
+import { Bot, CheckSquare, Plus, Diamond } from "lucide-react";
+
+export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "NCPP — Community Service-Oriented Policing" },
+      { name: "description", content: "Quick reference for CSOP regional dashboard areas and the data each stores." },
+      { property: "og:title", content: "NCPP — Community Service-Oriented Policing" },
+      { property: "og:description", content: "Quick reference for CSOP regional dashboard areas and the data each stores." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Index,
+});
+
+const rows = [
+  { icon: Plus, area: "Regional Draft Upload", data: "Regional self-check CSOP reports", caps: true },
+  { icon: CheckSquare, area: "Official Matrix Tab", data: "Final, human-validated records", caps: false },
+  { icon: Bot, area: "Intelligent Data Review Tab", data: "AI previews, cross-references, draft summaries", caps: false },
+];
+
+function Seal() {
+  return <img src={seal.url} alt="Pambansang Komisyon ng Pulisya seal" fetchPriority="high" className="h-32 w-32 rounded-full shadow-[0_0_40px_oklch(0.8_0.16_85/0.6)]" />;
+}
+
+function Index() {
+  const [active, setActive] = useState<number | null>(null);
+  return (
+    <main className="min-h-screen bg-(image:--gradient-page) px-4 py-12 font-display text-foreground sm:px-10">
+      <div className="mx-auto max-w-6xl">
+        <div className="flex justify-center"><Seal /></div>
+        <h1 className="mt-8 text-center text-2xl font-extrabold uppercase leading-tight tracking-[0.2em] [text-shadow:0_3px_0_oklch(0_0_0/0.6)] sm:text-4xl">
+          National Crime Prevention Program<br />(NCPP)
+        </h1>
+        <div className="mx-auto mt-4 h-0.5 w-64 bg-linear-to-r from-transparent via-[oklch(0.8_0.16_85)] to-transparent" />
+        <p className="mt-5 text-center text-base font-semibold italic tracking-wide text-glow/90 sm:text-lg">
+          Strengthening Community-Based Crime Prevention Initiatives
+        </p>
+        <p className="mx-auto mt-8 max-w-4xl text-center text-lg font-bold uppercase leading-snug tracking-[0.12em] text-glow sm:text-2xl">
+          Community Service-Oriented Regional Report - Operation and Monitoring Logs
+        </p>
+        <div className="mt-5 grid grid-cols-2 items-center gap-4 rounded-2xl bg-(image:--gradient-header) px-6 py-5 text-lg font-bold sm:text-2xl">
+          <div className="flex items-center gap-4"><Diamond className="h-8 w-8 shrink-0 text-glow" /> Dashboard Area</div>
+          <div className="text-right sm:pr-6">What Data is Stored Here?</div>
+        </div>
+
+        <ul className="mt-4 space-y-4" onMouseLeave={() => setActive(null)}>
+          {rows.map((r, i) => {
+            const on = active === i;
+            const Icon = r.icon;
+            return (
+              <li
+                key={r.area}
+                tabIndex={0}
+                onMouseEnter={() => setActive(i)}
+                onFocus={() => setActive(i)}
+                onBlur={() => setActive(null)}
+                className="grid cursor-pointer grid-cols-1 gap-4 outline-hidden sm:grid-cols-2"
+              >
+                <div className={`flex items-center gap-5 rounded-2xl border bg-panel px-6 py-6 transition-colors duration-300 ${on ? "border-glow/60" : "border-border/20"}`}>
+                  <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full transition-colors ${on ? "bg-glow text-glow-foreground" : "bg-foreground/10 text-glow"}`}>
+                    <Icon className="h-7 w-7" />
+                  </span>
+                  <span className="min-w-0 text-lg font-bold sm:text-2xl">{r.area}</span>
+                </div>
+                <div
+                  className={`flex items-center rounded-2xl border px-8 py-6 transition-all duration-300 ease-out ${
+                    on
+                      ? "-translate-y-1 scale-[1.04] border-glow bg-glow text-glow-foreground shadow-(--shadow-pop)"
+                      : "border-border/20 bg-panel"
+                  } ${r.caps ? "text-base uppercase tracking-wider sm:text-lg" : "text-lg sm:text-xl"} font-semibold`}
+                >
+                  {r.data}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-8 text-muted-foreground">Quick reference for dashboard users</p>
+      </div>
+    </main>
+  );
+}
