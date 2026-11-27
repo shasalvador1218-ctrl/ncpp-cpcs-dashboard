@@ -32,7 +32,6 @@ function Seal() {
       className="h-32 w-32 rounded-full shadow-[0_0_40px_oklch(0.8_0.16_85/0.6)]"
     />
   );
-  return (<img src={napolcomSeal)} alt="Pambansang Komisyon ng Pulisya seal" fetchPriority="high" className="h-32 w-32 rounded-full shadow-[0_0_40px_oklch(0.8_0.16_85/0.6))]" />;
 }
 
 function Index() {
