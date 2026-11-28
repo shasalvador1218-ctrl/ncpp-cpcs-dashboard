@@ -31,6 +31,9 @@
 
 @theme inline {
   --font-display: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --color-gold: var(--gold);
+  --color-gold-foreground: var(--gold-foreground);
+  --color-panel-solid: var(--panel-solid);
   --color-glow: var(--glow);
   --color-glow-foreground: var(--glow-foreground);
   --color-panel: var(--panel);
@@ -83,9 +86,17 @@
   --panel: oklch(0.22 0.045 250 / 0.85);
   --glow: oklch(0.85 0.16 140);
   --glow-foreground: oklch(0.22 0.05 250);
+  --gold: oklch(0.82 0.14 85);
+  --gold-foreground: oklch(0.22 0.05 250);
+  --panel-solid: oklch(0.19 0.045 250);
   --gradient-header: linear-gradient(90deg, oklch(0.42 0.08 225), oklch(0.6 0.1 200));
   --gradient-page: radial-gradient(ellipse at 20% 10%, oklch(0.28 0.06 240), oklch(0.16 0.04 250) 70%);
+  --gradient-modal: radial-gradient(ellipse at 50% 0%, oklch(0.27 0.06 240), oklch(0.17 0.04 250) 70%);
+  --gradient-cta: linear-gradient(135deg, oklch(0.8 0.17 155), oklch(0.55 0.15 215));
   --shadow-pop: 0 20px 50px -12px color-mix(in oklab, var(--glow) 55%, transparent);
+  --shadow-modal: 0 30px 90px -20px oklch(0 0 0 / 0.85), 0 0 60px -25px color-mix(in oklab, var(--gold) 45%, transparent);
+  --shadow-gold: 0 0 24px color-mix(in oklab, var(--gold) 35%, transparent);
+  --shadow-cta: 0 10px 30px -8px color-mix(in oklab, var(--glow) 55%, transparent);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.129 0.042 264.695);
   --popover: oklch(1 0 0);
@@ -120,6 +131,14 @@
 
 .dark {
   color-scheme: dark;
+  --gold: oklch(0.82 0.14 85);
+  --gold-foreground: oklch(0.22 0.05 250);
+  --panel-solid: oklch(0.19 0.045 250);
+  --gradient-modal: radial-gradient(ellipse at 50% 0%, oklch(0.27 0.06 240), oklch(0.17 0.04 250) 70%);
+  --gradient-cta: linear-gradient(135deg, oklch(0.8 0.17 155), oklch(0.55 0.15 215));
+  --shadow-modal: 0 30px 90px -20px oklch(0 0 0 / 0.85), 0 0 60px -25px color-mix(in oklab, var(--gold) 45%, transparent);
+  --shadow-gold: 0 0 24px color-mix(in oklab, var(--gold) 35%, transparent);
+  --shadow-cta: 0 10px 30px -8px color-mix(in oklab, var(--glow) 55%, transparent);
   --background: oklch(0.129 0.042 264.695);
   --foreground: oklch(0.984 0.003 247.858);
   --card: oklch(0.208 0.042 265.755);

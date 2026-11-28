@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Dialogs that need the dark NCPP chrome compose @radix-ui/react-dialog directly; ui/dialog.tsx ships a built-in close button styled for the light theme.
+- Regional access and report scans are frontend-only previews: retain credentials and files only in component state, clear them on dismissal, and label simulated results to avoid implying authentication or official validation.

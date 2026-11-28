@@ -1,7 +1,10 @@
-import napolcomSeal from '../assets/napolcom.png'
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Bot, CheckSquare, Plus, Diamond } from "lucide-react";
+import seal from "@/assets/npc_seal.png.asset.json";
+import { ArrowRight, Bot, CheckSquare, Diamond, Plus } from "lucide-react";
+
+import { RegionalAccessModal } from "@/components/regional-access-modal";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -18,15 +21,33 @@ export const Route = createFileRoute("/")({
 });
 
 const rows = [
-  { icon: Plus, area: "Regional Pre Submission Upload", data: "Regional Office self-check CSOP reports", caps: true },
-  { icon: CheckSquare, area: "Official Regional Submission Matrix Tab", data: "Final human-validated records Regional ", caps: false },
-  { icon: Bot, area: "Intelligent Data Review Tab", data: "AI previews, cross-references, draft summaries", caps: false },
+  {
+    icon: Plus,
+    area: "Regional Draft Upload",
+    data: "Regional self-check CSOP reports",
+    caps: true,
+    cta: true,
+  },
+  {
+    icon: CheckSquare,
+    area: "Official Matrix Tab",
+    data: "Final, human-validated records",
+    caps: false,
+    cta: false,
+  },
+  {
+    icon: Bot,
+    area: "Intelligent Data Review Tab",
+    data: "AI previews, cross-references, draft summaries",
+    caps: false,
+    cta: false,
+  },
 ];
 
 function Seal() {
   return (
     <img
-      src={napolcomSeal}
+      src={seal.url}
       alt="Pambansang Komisyon ng Pulisya seal"
       fetchPriority="high"
       className="h-32 w-32 rounded-full shadow-[0_0_40px_oklch(0.8_0.16_85/0.6)]"
@@ -36,6 +57,8 @@ function Seal() {
 
 function Index() {
   const [active, setActive] = useState<number | null>(null);
+  const [gatewayOpen, setGatewayOpen] = useState(false);
+
   return (
     <main className="min-h-screen bg-(image:--gradient-page) px-4 py-12 font-display text-foreground sm:px-10">
       <div className="mx-auto max-w-6xl">
@@ -43,7 +66,7 @@ function Index() {
         <h1 className="mt-8 text-center text-2xl font-extrabold uppercase leading-tight tracking-[0.2em] [text-shadow:0_3px_0_oklch(0_0_0/0.6)] sm:text-4xl">
           National Crime Prevention Program<br />(NCPP)
         </h1>
-        <div className="mx-auto mt-4 h-0.5 w-64 bg-linear-to-r from-transparent via-[oklch(0.8_0.16_85)] to-transparent" />
+        <div className="mx-auto mt-4 h-0.5 w-64 bg-linear-to-r from-transparent via-gold to-transparent" />
         <p className="mt-5 text-center text-base font-semibold italic tracking-wide text-glow/90 sm:text-lg">
           Strengthening Community-Based Crime Prevention Initiatives
         </p>
@@ -59,21 +82,52 @@ function Index() {
           {rows.map((r, i) => {
             const on = active === i;
             const Icon = r.icon;
+            const cellClass =
+              "flex w-full items-center gap-5 rounded-2xl border bg-panel px-6 py-6 transition-colors duration-300 " +
+              (on ? "border-glow/60" : "border-border/20");
+            const badgeClass =
+              "flex h-14 w-14 shrink-0 items-center justify-center rounded-full transition-colors " +
+              (on ? "bg-glow text-glow-foreground" : "bg-foreground/10 text-glow");
+
             return (
               <li
                 key={r.area}
-                tabIndex={0}
+                tabIndex={r.cta ? -1 : 0}
                 onMouseEnter={() => setActive(i)}
                 onFocus={() => setActive(i)}
                 onBlur={() => setActive(null)}
                 className="grid cursor-pointer grid-cols-1 gap-4 outline-hidden sm:grid-cols-2"
               >
-                <div className={`flex items-center gap-5 rounded-2xl border bg-panel px-6 py-6 transition-colors duration-300 ${on ? "border-glow/60" : "border-border/20"}`}>
-                  <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full transition-colors ${on ? "bg-glow text-glow-foreground" : "bg-foreground/10 text-glow"}`}>
-                    <Icon className="h-7 w-7" />
-                  </span>
-                  <span className="min-w-0 text-lg font-bold sm:text-2xl">{r.area}</span>
-                </div>
+                {r.cta ? (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={gatewayOpen}
+                    onClick={() => setGatewayOpen(true)}
+                    className={cn(
+                      cellClass,
+                      "cursor-pointer text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-glow/60",
+                    )}
+                  >
+                    <span className={badgeClass}>
+                      <Icon className="h-7 w-7" />
+                    </span>
+                    <span className="min-w-0 flex-1 text-lg font-bold sm:text-2xl">{r.area}</span>
+                    <ArrowRight
+                      className={cn(
+                        "h-6 w-6 shrink-0 transition-transform duration-300",
+                        on ? "translate-x-1 text-glow" : "text-muted-foreground",
+                      )}
+                    />
+                  </button>
+                ) : (
+                  <div className={cellClass}>
+                    <span className={badgeClass}>
+                      <Icon className="h-7 w-7" />
+                    </span>
+                    <span className="min-w-0 text-lg font-bold sm:text-2xl">{r.area}</span>
+                  </div>
+                )}
                 <div
                   className={`flex items-center rounded-2xl border px-8 py-6 transition-all duration-300 ease-out ${
                     on
@@ -89,6 +143,8 @@ function Index() {
         </ul>
         <p className="mt-8 text-muted-foreground">Quick reference for dashboard users</p>
       </div>
+
+      <RegionalAccessModal open={gatewayOpen} onOpenChange={setGatewayOpen} />
     </main>
   );
 }
