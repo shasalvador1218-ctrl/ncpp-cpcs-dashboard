@@ -2,7 +2,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { z } from "zod";
 import { ArrowLeft, ArrowRight, CheckCircle2, FileSearch, FileUp, LoaderCircle, ShieldCheck, TriangleAlert, X } from "lucide-react";
-import seal from "@/assets/npc_seal.png.asset.json";
+import seal from "@/assets/napolcom.png";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -75,7 +75,7 @@ export function RegionalAccessModal({ open, onOpenChange }: { open: boolean; onO
         {step === "gateway" ? <div className="overflow-y-auto">
           <div className="grid md:grid-cols-[1.1fr_1fr]">
             <div className="relative flex flex-col items-center justify-center border-b border-gold/25 px-7 py-9 text-center md:border-b-0 md:border-r md:py-14">
-              <img src={seal.url} alt="NAPOLCOM seal" className="h-20 w-20 rounded-full shadow-(--shadow-gold) md:h-24 md:w-24" />
+              <img src={seal} alt="NAPOLCOM seal" className="h-20 w-20 rounded-full shadow-(--shadow-gold) md:h-24 md:w-24" />
               <h2 className="mt-5 text-xl font-extrabold uppercase leading-snug md:text-2xl">National Crime<br />Prevention Program<br />(NCPP)</h2>
               <p className="mt-4 text-xs italic leading-relaxed text-gold">Strengthening Community-Based Crime Prevention Initiatives</p>
               <div className="mt-6 h-px w-20 bg-gold" />
