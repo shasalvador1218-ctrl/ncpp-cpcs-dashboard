@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import seal from "@/assets/napolcom.png";
+import napolcomSeal from '../assets/napolcom.png'
+
 import { ArrowRight, Bot, CheckSquare, Diamond, Plus } from "lucide-react";
 
 import { RegionalAccessModal } from "@/components/regional-access-modal";
@@ -43,11 +44,10 @@ const rows = [
     cta: false,
   },
 ];
-
-function Seal() {
+  function Seal() {
   return (
     <img
-      src={seal}
+      src={napolcomSeal}
       alt="Pambansang Komisyon ng Pulisya seal"
       fetchPriority="high"
       className="h-32 w-32 rounded-full shadow-[0_0_40px_oklch(0.8_0.16_85/0.6)]"

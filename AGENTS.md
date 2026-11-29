@@ -31,3 +31,5 @@ use the editor.
 
 - Dialogs that need the dark NCPP chrome compose @radix-ui/react-dialog directly; ui/dialog.tsx ships a built-in close button styled for the light theme.
 - Regional access and report scans are frontend-only previews: retain credentials and files only in component state, clear them on dismissal, and label simulated results to avoid implying authentication or official validation.
+- Extract report text only in the browser using lazily loaded PDF.js, Mammoth, and Tesseract OCR for short/empty PDF pages; self-host OCR worker/core/language files and disable its cache to keep reports local; shared region/file checks live in a pure validation module so uploads never leave the device and the rules can be tested.
+- Invalidate pending reads and derived document results on replacement, selection changes, Clear, or dismissal; re-extract the attached file on every run and gate completeness feedback on region alignment to prevent stale or mismatched reports from proceeding. Local checks never constitute official validation.
