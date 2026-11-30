@@ -1,4 +1,4 @@
-export const REGIONS = ["National Capital Region (NCR)", "Cordillera Administrative Region (CAR)", "Region I – Ilocos", "Region II – Cagayan Valley", "Region III – Central Luzon", "Region IV-A – CALABARZON", "Region IV-B – MIMAROPA", "Region V – Bicol", "Region VI – Western Visayas", "Region VII – Central Visayas", "Region VIII – Eastern Visayas", "Region IX – Zamboanga Peninsula", "Region X – Northern Mindanao", "Region XI – Davao", "Region XII – SOCCSKSARGEN", "Region XIII – Caraga", "BARMM"];
+export const REGIONS = ["National Capital Region (NCR)", "Cordillera Administrative Region (CAR)", "Region I – Ilocos", "Region II – Cagayan Valley", "Region III – Central Luzon", "Region IV-A – CALABARZON", "Region IV-B – MIMAROPA", "Region V – Bicol", "Region VI – Western Visayas", "Region VII – Central Visayas", "NIR – Negros Island Region", "Region VIII – Eastern Visayas", "Region IX – Zamboanga Peninsula", "Region X – Northern Mindanao", "Region XI – Davao", "Region XII – SOCCSKSARGEN", "Region XIII – Caraga", "BARMM"];
 export const PDF_MAX_BYTES = 10 * 1024 * 1024;
 const aliases = [
   ["National Capital Region", "NCR", "NCRPO", "NAPOLCOM NCR", "Metro Manila"], ["Cordillera Administrative Region", "CAR"],
@@ -6,7 +6,7 @@ const aliases = [
   ["Region III", "Region 3", "Central Luzon"], ["Region IV-A", "Region IVA", "Region 4-A", "Region 4A", "CALABARZON"],
   ["Region IV-B", "Region IVB", "Region 4-B", "Region 4B", "MIMAROPA"],
   ["Region V", "Region 5", "Bicol"], ["Region VI", "Region 6", "Western Visayas"],
-  ["Region VII", "Region 7", "Central Visayas"], ["Region VIII", "Region 8", "Eastern Visayas"],
+  ["Region VII", "Region 7", "Central Visayas"], ["Negros Island Region", "NIR", "NIRO", "Negros Group of Islands", "Negros Island"], ["Region VIII", "Region 8", "Eastern Visayas"],
   ["Region IX", "Region 9", "Zamboanga Peninsula"], ["Region X", "Region 10", "Northern Mindanao"],
   ["Region XI", "Region 11", "Davao"], ["Region XII", "Region 12", "SOCCSKSARGEN"],
   ["Region XIII", "Region 13", "Caraga"], ["BARMM", "Bangsamoro Autonomous Region in Muslim Mindanao"],
@@ -50,6 +50,12 @@ export function checkRegionAlignment(text: string, selected: string): RegionAlig
     detected,
     evidence: first ? normalized.slice(Math.max(0, first.at - 40), first.at + first.text.length + 80) : normalized.slice(0, 160),
   };
+}
+export function checkFilenameRegionAlignment(filename: string, selected: string): RegionAlignment {
+  // Filenames use underscores/hyphens as word separators; retain IV-A/IV-B identifiers.
+  const text = filename.replace(/\.[^.]+$/, "").normalize("NFKC").replace(/[–—−]/g, "-")
+    .replace(/[_-]+/g, " ").replace(/\b(region\s+(?:iv|4))\s+([ab])\b/gi, "$1-$2");
+  return checkRegionAlignment(text, selected);
 }
 export function validateReportFile(file: { name: string; size: number }): string | null {
   if (!/\.(pdf|docx|txt)$/i.test(file.name)) return "Choose a PDF, DOCX, or TXT document.";

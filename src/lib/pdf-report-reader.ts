@@ -1,10 +1,21 @@
 import type { Worker } from "tesseract.js";
 import englishLanguage from "@/assets/ocr-english.traineddata.gz.asset.json";
 
+export type KeyPagesScanResult = {
+  text: string;
+  pagesRead: number;
+  totalPages: number;
+};
+
 export type ReportReadOptions = {
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
+  onKeyPages?: (result: KeyPagesScanResult) => void;
 };
+
+const PRIORITY_PAGE_COUNT = 3;
+const MAX_OCR_RENDER_SCALE = 2;
+const MAX_OCR_CANVAS_SIDE = 2000;
 
 // Assess each page so a text layer elsewhere cannot hide a scanned page.
 export function needsPageOcr(text: string): boolean {
@@ -12,7 +23,7 @@ export function needsPageOcr(text: string): boolean {
 }
 
 export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOptions = {}): Promise<string> {
-  const { signal, onProgress } = options;
+  const { signal, onProgress, onKeyPages } = options;
   signal?.throwIfAborted();
   const pdfjs = await import("pdfjs-dist");
   const workerUrl = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
@@ -24,9 +35,8 @@ export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOpt
   try {
     const pdf = await task.promise;
     const pages: string[] = [];
-    for (let number = 1; number <= pdf.numPages; number++) {
+    const readPage = async (number: number, keyPage: boolean) => {
       signal?.throwIfAborted();
-      onProgress?.(`Reading PDF page ${number} of ${pdf.numPages}…`);
       const page = await pdf.getPage(number);
       let canvas: HTMLCanvasElement | undefined;
       try {
@@ -34,7 +44,7 @@ export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOpt
         const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
         pages.push(text);
         if (needsPageOcr(text)) {
-          onProgress?.(`Reading scanned page ${number} of ${pdf.numPages} with OCR…`);
+          onProgress?.(`Reading scanned ${keyPage ? "key " : ""}page ${number} of ${pdf.numPages} with OCR…`);
           if (!ocr) {
             const { createWorker, OEM } = await import("tesseract.js");
             signal?.throwIfAborted();
@@ -48,8 +58,8 @@ export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOpt
             signal?.throwIfAborted();
           }
           const base = page.getViewport({ scale: 1 });
-          // Sequential, bounded canvases avoid retaining all PDF pages in memory.
-          const scale = Math.min(2.5, 2600 / Math.max(base.width, base.height));
+          // Reuse one worker and release each moderately sized canvas before the next page.
+          const scale = Math.min(MAX_OCR_RENDER_SCALE, MAX_OCR_CANVAS_SIDE / Math.max(base.width, base.height));
           const viewport = page.getViewport({ scale });
           canvas = document.createElement("canvas");
           canvas.width = Math.ceil(viewport.width);
@@ -63,6 +73,24 @@ export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOpt
       } finally {
         if (canvas) { canvas.width = 0; canvas.height = 0; }
         page.cleanup();
+      }
+    };
+
+    const priorityEnd = Math.min(PRIORITY_PAGE_COUNT, pdf.numPages);
+    onProgress?.(`Checking key pages (1–${priorityEnd} of ${pdf.numPages})…`);
+    for (let number = 1; number <= priorityEnd; number++) {
+      onProgress?.(`Checking key page ${number} of ${priorityEnd}…`);
+      await readPage(number, true);
+    }
+    signal?.throwIfAborted();
+    onKeyPages?.({ text: pages.join("\n"), pagesRead: priorityEnd, totalPages: pdf.numPages });
+
+    if (priorityEnd < pdf.numPages) {
+      onProgress?.(`Key pages checked (1–${priorityEnd} of ${pdf.numPages}). Scanning remaining pages…`);
+      for (let number = priorityEnd + 1; number <= pdf.numPages; number++) {
+        signal?.throwIfAborted();
+        onProgress?.(`Scanning remaining pages (page ${number} of ${pdf.numPages})…`);
+        await readPage(number, false);
       }
     }
     return pages.join("\n");

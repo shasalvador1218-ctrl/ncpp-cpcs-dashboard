@@ -80,4 +80,40 @@ describe("Local PDF text extraction and OCR", () => {
     expect(mocks.recognize).not.toHaveBeenCalled();
     expect(mocks.terminate).toHaveBeenCalled();
   });
+  it("reports key pages first, then automatically finds matches on remaining pages", async () => {
+    const pages = setupPages([
+      "General report details ".repeat(6),
+      "General report details ".repeat(6),
+      "General report details ".repeat(6),
+      "General report details ".repeat(6),
+      "NAPOLCOM NCR CSOP " + "Report details ".repeat(12),
+    ]);
+    const events: string[] = [];
+    const progress: string[] = [];
+    pages[3]?.getTextContent.mockImplementation(async () => {
+      events.push("page 4");
+      return { items: [{ str: "General report details ".repeat(6) }] };
+    });
+    const text = await extractPdfText(new ArrayBuffer(1), {
+      onProgress: message => progress.push(message),
+      onKeyPages: snapshot => {
+        events.push("key pages");
+        expect(snapshot.pagesRead).toBe(3);
+        expect(snapshot.totalPages).toBe(5);
+        expect(checkRegionAlignment(snapshot.text, "National Capital Region (NCR)").passed).toBe(false);
+      },
+    });
+    expect(events).toEqual(["key pages", "page 4"]);
+    expect(progress).toContain("Checking key pages (1–3 of 5)…");
+    expect(progress.some(message => message.includes("Scanning remaining pages"))).toBe(true);
+    expect(checkRegionAlignment(text, "National Capital Region (NCR)").passed).toBe(true);
+    expect(pages.every(page => page.getTextContent.mock.calls.length === 1)).toBe(true);
+  });
+  it("reuses one OCR worker and a moderate canvas scale across all remaining pages", async () => {
+    const pages = setupPages(["", "", "", "", ""]);
+    await extractPdfText(new ArrayBuffer(1));
+    expect(mocks.createWorker).toHaveBeenCalledTimes(1);
+    expect(mocks.recognize).toHaveBeenCalledTimes(5);
+    for (const page of pages) expect(page.getViewport).toHaveBeenCalledWith({ scale: 2 });
+  });
 });

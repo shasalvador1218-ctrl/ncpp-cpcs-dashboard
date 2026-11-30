@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { REGIONS, PDF_MAX_BYTES, checkRegionAlignment, classifyCsopDocument, validateReportFile } from "@/lib/report-validation";
+import { REGIONS, PDF_MAX_BYTES, checkFilenameRegionAlignment, checkRegionAlignment, classifyCsopDocument, validateReportFile } from "@/lib/report-validation";
+describe("Filename region pre-validation", () => {
+  it.each([
+    ["NCR", "National Capital Region (NCR)"], ["CAR", "Cordillera Administrative Region (CAR)"],
+    ["BARMM", "BARMM"], ["Region_V", "Region V – Bicol"],
+    ["NIR", "NIR – Negros Island Region"], ["NIRO", "NIR – Negros Island Region"],
+    ["Negros-Island-Region", "NIR – Negros Island Region"], ["Negros_Group_of_Islands", "NIR – Negros Island Region"],
+    ["Region_IV-A", "Region IV-A – CALABARZON"], ["region_4_b", "Region IV-B – MIMAROPA"],
+  ])("accepts filename alias %s", (alias, region) => {
+    expect(checkFilenameRegionAlignment(`${alias}_CSOP_Q1_2026.pdf`, region).passed).toBe(true);
+  });
+  it.each(REGIONS)("accepts the selected region's full filename label %s", region => {
+    expect(checkFilenameRegionAlignment(`${region}_report.docx`, region).passed).toBe(true);
+  });
+  it("rejects missing, different, embedded, or conflicting regional names", () => {
+    expect(checkFilenameRegionAlignment("report.pdf", "BARMM").passed).toBe(false);
+    expect(checkFilenameRegionAlignment("Region_V.pdf", "BARMM").passed).toBe(false);
+    expect(checkFilenameRegionAlignment("ANCRPOX.pdf", "National Capital Region (NCR)").passed).toBe(false);
+    expect(checkFilenameRegionAlignment("NCR_Region_III.pdf", "National Capital Region (NCR)").passed).toBe(false);
+    expect(checkFilenameRegionAlignment("Region_IV-B.pdf", "Region IV-A – CALABARZON").passed).toBe(false);
+    expect(checkFilenameRegionAlignment("BARMM.pdf", "").passed).toBe(false);
+  });
+});
 describe("Document region alignment", () => {
   it.each(["National Capital Region", "NCR", "NCRPO", "NAPOLCOM NCR", "Metro Manila"])("accepts NCR alias %s and retains evidence", alias => {
     const result = checkRegionAlignment(`Region: ${alias}\n3rd Quarter, CY 2025`, "National Capital Region (NCR)");
@@ -16,6 +38,19 @@ describe("Document region alignment", () => {
   it("normalizes OCR whitespace and spaced regional hyphens", () => {
     expect(checkRegionAlignment("Region: National\nCapital   Region", "National Capital Region (NCR)").passed).toBe(true);
     expect(checkRegionAlignment("Region IV — A report", "Region IV-A – CALABARZON").passed).toBe(true);
+  });
+  it.each(["Negros Island Region", "NIR", "NIRO", "Negros Group of Islands"])("accepts NIR alias %s and retains evidence", alias => {
+    const result = checkRegionAlignment(`Region: ${alias}\n3rd Quarter, CY 2025`, "NIR – Negros Island Region");
+    expect(result.passed).toBe(true);
+    expect(result.detected).toEqual(["NIR – Negros Island Region"]);
+    expect(result.evidence).toContain(alias);
+  });
+  it("does not treat Negros province wording as the Negros Island Region", () => {
+    expect(checkRegionAlignment("Negros Occidental CSOP report", "NIR – Negros Island Region").passed).toBe(false);
+    expect(checkRegionAlignment("Region VI – Western Visayas quarterly report", "NIR – Negros Island Region").passed).toBe(false);
+  });
+  it("rejects a conflicting region listed beside NIR", () => {
+    expect(checkRegionAlignment("NIR and Region VI report", "NIR – Negros Island Region").passed).toBe(false);
   });
   it.each(REGIONS)("matches the explicit dropdown name %s", region => {
     expect(checkRegionAlignment(`Quarterly report: ${region}`, region).passed).toBe(true);

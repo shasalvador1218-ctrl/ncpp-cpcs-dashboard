@@ -28,3 +28,18 @@
 - [x] Classify extracted report text for CSOP terminology and matrix headers.
 - [x] Flag non-CSOP uploads with the required alert, status breakdown, and blocked completeness.
 - [x] Mark verified CSOP reports and proceed to region and quarter validation.
+
+# Two-stage PDF scanning
+- [x] Scan pages 1–3 first and report provisional CSOP and region findings immediately.
+- [x] Automatically scan remaining pages without premature mismatch warnings.
+- [x] Reuse OCR resources, bound canvas scale, and preserve generation/abort cancellation.
+- [x] Add focused tests and verify the live multi-page scan flow.
+
+# Negros Island Region option
+- [x] Add "NIR – Negros Island Region" to the Regional Office dropdown with NIR/NIRO/Negros Group of Islands aliases.
+- [x] Keep Negros province wording and other regions from being read as NIR, and verify the live dropdown.
+
+# Filename pre-scan alignment
+- [x] Check filename aliases before extraction or OCR and show the requested blocked status.
+- [x] Preserve document-level validation and reset filename feedback on changes or Clear.
+- [x] Test mismatch aborts and matching continuation, then verify the live upload flow.
