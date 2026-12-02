@@ -14,8 +14,8 @@ export type ReportReadOptions = {
 };
 
 const PRIORITY_PAGE_COUNT = 3;
-const MAX_OCR_RENDER_SCALE = 2;
-const MAX_OCR_CANVAS_SIDE = 2000;
+const MAX_OCR_RENDER_SCALE = 1.5;
+const MAX_OCR_CANVAS_SIDE = 1500;
 
 // Assess each page so a text layer elsewhere cannot hide a scanned page.
 export function needsPageOcr(text: string): boolean {
