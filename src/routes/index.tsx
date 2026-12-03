@@ -1,25 +1,12 @@
+import { SubPanelAInspector } from "@/components/sub-panel-a-inspector";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import napolcomSeal from '../assets/napolcom.png'
+import napolcomSeal from '../assets/napolcom.png';
 
 import { ArrowRight, Bot, CheckSquare, Diamond, Plus } from "lucide-react";
 
 import { RegionalAccessModal } from "@/components/regional-access-modal";
 import { cn } from "@/lib/utils";
-
-export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "NCPP — Community Service-Oriented Policing" },
-      { name: "description", content: "Quick reference for CSOP regional dashboard areas and the data each stores." },
-      { property: "og:title", content: "NCPP — Community Service-Oriented Policing" },
-      { property: "og:description", content: "Quick reference for CSOP regional dashboard areas and the data each stores." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Index,
-});
 
 const rows = [
   {
@@ -44,7 +31,8 @@ const rows = [
     cta: false,
   },
 ];
-  function Seal() {
+
+function Seal() {
   return (
     <img
       src={napolcomSeal}
@@ -61,7 +49,7 @@ function Index() {
 
   return (
     <main className="min-h-screen bg-(image:--gradient-page) px-4 py-12 font-display text-foreground sm:px-10">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-6xl space-y-10">
         <div className="flex justify-center"><Seal /></div>
         <h1 className="mt-8 text-center text-2xl font-extrabold uppercase leading-tight tracking-[0.2em] [text-shadow:0_3px_0_oklch(0_0_0/0.6)] sm:text-4xl">
           National Crime Prevention Program<br />(NCPP)
@@ -129,11 +117,7 @@ function Index() {
                   </div>
                 )}
                 <div
-                  className={`flex items-center rounded-2xl border px-8 py-6 transition-all duration-300 ease-out ${
-                    on
-                      ? "-translate-y-1 scale-[1.04] border-glow bg-glow text-glow-foreground shadow-(--shadow-pop)"
-                      : "border-border/20 bg-panel"
-                  } ${r.caps ? "text-base uppercase tracking-wider sm:text-lg" : "text-lg sm:text-xl"} font-semibold`}
+                  className={`flex items-center rounded-2xl border px-8 py-6 transition-all duration-300 ease-out ${ on ? "-translate-y-1 scale-[1.04] border-glow bg-glow text-glow-foreground shadow-(--shadow-pop)" : "border-border/20 bg-panel" } ${r.caps ? "text-base uppercase tracking-wider sm:text-lg" : "text-lg sm:text-xl"} font-semibold`}
                 >
                   {r.data}
                 </div>
@@ -142,9 +126,30 @@ function Index() {
           })}
         </ul>
         <p className="mt-8 text-muted-foreground">Quick reference for dashboard users</p>
+
+        {/* Sub-Panel A Inspector Widget */}
+        <div className="pt-6">
+          <SubPanelAInspector />
+        </div>
       </div>
 
+      {/* Regional Access Modal */}
       <RegionalAccessModal open={gatewayOpen} onOpenChange={setGatewayOpen} />
     </main>
   );
 }
+
+// TanStack Router route definition placed AT THE BOTTOM after Index is declared
+export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "NCPP — Community Service-Oriented Policing" },
+      { name: "description", content: "Quick reference for CSOP regional dashboard areas and the data each stores." },
+      { property: "og:title", content: "NCPP — Community Service-Oriented Policing" },
+      { property: "og:description", content: "Quick reference for CSOP regional dashboard areas and the data each stores." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Index,
+});
