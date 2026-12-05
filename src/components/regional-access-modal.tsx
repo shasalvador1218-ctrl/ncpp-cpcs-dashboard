@@ -336,12 +336,12 @@ export function RegionalAccessModal({
     const csop = classifyCsopDocument(text);
     const alignment = checkRegionAlignment(text, region);
     setResult({
-      selectionsComplete: csop.isCsop && alignment.passed && selectionsComplete,
-      fileName: document?.name ?? null,
-      region,
-      quarter,
-      year,
-      csop,
+       selectionsComplete: csop.isCsop && alignment.passed && selectionsComplete,
+       fileName: document?.name ?? null,
+       region,
+       quarter,
+       year,
+       csop,
       alignment,
       readable,
       readError,
@@ -841,3 +841,4 @@ export function RegionalAccessModal({
     </DialogPrimitive.Root>
   );
 }
+

@@ -117,7 +117,11 @@ function Index() {
                   </div>
                 )}
                 <div
-                  className={`flex items-center rounded-2xl border px-8 py-6 transition-all duration-300 ease-out ${ on ? "-translate-y-1 scale-[1.04] border-glow bg-glow text-glow-foreground shadow-(--shadow-pop)" : "border-border/20 bg-panel" } ${r.caps ? "text-base uppercase tracking-wider sm:text-lg" : "text-lg sm:text-xl"} font-semibold`}
+                  className={`flex items-center rounded-2xl border px-8 py-6 transition-all duration-300 ease-out ${
+                    on
+                      ? "-translate-y-1 scale-[1.04] border-glow bg-glow text-glow-foreground shadow-(--shadow-pop)"
+                      : "border-border/20 bg-panel"
+                  } ${r.caps ? "text-base uppercase tracking-wider sm:text-lg" : "text-lg sm:text-xl"} font-semibold`}
                 >
                   {r.data}
                 </div>
@@ -139,7 +143,7 @@ function Index() {
   );
 }
 
-// TanStack Router route definition placed AT THE BOTTOM after Index is declared
+// ALWAYS DEFINE THE ROUTE AT THE BOTTOM AFTER INDEX IS FULLY DEFINED
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [

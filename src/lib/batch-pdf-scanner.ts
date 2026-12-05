@@ -54,6 +54,12 @@ const normalize = (text: string): string =>
 const yieldToUi = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+// Export helper expected by inspector components
+export async function preloadPdfEngine(): Promise<void> {
+  // Preload PDF worker / WASM resources if required, or return safely
+  return;
+}
+
 export async function scanPdfInBatches(
   file: File,
   options: ScanOptions = {}
