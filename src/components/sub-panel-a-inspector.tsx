@@ -1,143 +1,140 @@
-import React, { useEffect, useState } from 'react';
-import { Loader2, CheckCircle2, ShieldCheck, AlertTriangle } from 'lucide-react';
-import { cn } from "@/lib/utils";
-import { scanPdfInBatches, preloadPdfEngine } from "@/lib/batch-pdf-scanner";
-import type { ScanProgress } from "@/lib/batch-pdf-scanner";
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  scanPdfInBatches,
+  preloadPdfEngine,
+  REQUIRED_HEADINGS,
+  ScanProgress,
+  ScanResult,
+} from '@/lib/batch-pdf-scanner';
 
 export function SubPanelAInspector() {
-  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<ScanProgress | null>(null);
-  const [result, setResult] = useState<{ totalPages: number; foundHeadings: string[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [isValidated, setIsValidated] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
 
-  // Warm up pdfjs in the background so the first scan starts faster.
+  // Holds the controller of the scan currently in flight
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Load pdf.js and warm up OCR while the user is choosing a file
   useEffect(() => {
-    preloadPdfEngine().catch(() => {});
+    preloadPdfEngine();
+    return () => abortRef.current?.abort();
   }, []);
 
+  // 1. Handle File Selection & Run RAM Pre-Inspection
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFile = e.target.files?.[0];
+    if (!selectedFile) return;
 
-    setIsScanning(true);
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    setFile(selectedFile);
+    setIsValidated(false);
     setProgress(null);
-    setResult(null);
-    setError(null);
+    setIsScanning(true);
 
     try {
-      const scanData = await scanPdfInBatches(file, {
-        onProgress: (p: ScanProgress) => setProgress(p),
+      const result: ScanResult = await scanPdfInBatches(selectedFile, {
+        onProgress: (p) => {
+          if (!ctrl.signal.aborted) setProgress(p);
+        },
+        signal: ctrl.signal,
       });
 
-      setResult({
-        totalPages: scanData.totalPages,
-        foundHeadings: scanData.foundHeadings,
-      });
+      if (ctrl.signal.aborted) return;
+
+      // 2. Check if all required headings are present
+      const hasAllHeadings = REQUIRED_HEADINGS.every((h) =>
+        result.foundHeadings.includes(h)
+      );
+      setIsValidated(hasAllHeadings);
     } catch (err) {
-      console.error('PDF batch scanning failed:', err);
-      setError('Failed to scan the PDF. Please check the file and try again.');
+      if ((err as DOMException).name === 'AbortError') return;
+      console.error('Client scan failed:', err);
+      setIsValidated(false);
     } finally {
-      setIsScanning(false);
+      if (!ctrl.signal.aborted) setIsScanning(false);
     }
   };
 
-  const isComplete = !!result && result.foundHeadings.length >= 4;
+  // 3. Send to FastAPI Backend (Runs OCR & RAG)
+  const handleBackendUpload = async () => {
+    if (!file || !isValidated) return;
+
+    setIsUploading(true);
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const response = await fetch('http://localhost:8000/api/v1/process-report', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) throw new Error('Backend upload failed');
+      const data = await response.json();
+
+      console.log('FastAPI OCR & RAG indexing complete:', data);
+      alert('Report successfully validated and submitted for AI processing!');
+    } catch (err) {
+      console.error('Backend submission error:', err);
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 text-slate-100 max-w-2xl mx-auto space-y-5 shadow-xl font-sans">
-      {/* Header Banner */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-base font-semibold text-slate-100">
-              Sub-Panel A: Regional Draft Inspector
-            </h3>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> Client RAM Only
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Scans pages 1–3 immediately, then batch processes remaining pages in 5-page chunks.
-          </p>
-        </div>
-      </div>
+    <div className="p-4 border rounded-lg bg-card text-card-foreground">
+      <h3 className="font-bold text-lg">Sub-Panel A: Regional Draft Inspector</h3>
+      <p className="text-sm text-muted-foreground mb-4">Client RAM Only Check</p>
 
       {/* File Input */}
       <input
         type="file"
-        accept=".pdf"
+        accept="application/pdf"
         onChange={handleFileChange}
-        disabled={isScanning}
-        className="block w-full text-xs text-slate-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer disabled:opacity-50"
+        disabled={isScanning || isUploading}
+        className="mb-4"
       />
 
-      {/* Live Batch Progress Bar */}
+      {/* Progress & Heading Indicators */}
       {isScanning && progress && (
-        <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 space-y-3">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-300 font-medium flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-              {progress.phase === 'PHASE_1_INITIAL'
-                ? 'Phase 1: Scanning Initial 3 Header Pages...'
-                : `Phase 2: Processing 5-Page Batch ${progress.currentBatch} of ${progress.totalBatches}`}
-            </span>
-            <span className="font-mono text-blue-400 font-semibold">
-              {progress.percentComplete}%
-            </span>
-          </div>
-
-          <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+        <div className="my-2">
+          <p className="text-sm">Scanning: {progress.percentComplete}%</p>
+          {progress.usingOcr && (
+            <p className="text-xs text-muted-foreground">
+              Scanned document detected, reading headers…
+            </p>
+          )}
+          <div className="w-full bg-secondary h-2 rounded">
             <div
-              className="bg-blue-500 h-full transition-all duration-200 ease-out"
+              className="bg-primary h-2 rounded transition-all"
               style={{ width: `${progress.percentComplete}%` }}
             />
           </div>
-
-          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 pt-1">
-            <span>
-              Pages Parsed: {progress.processedPages} / {progress.totalPages}
-            </span>
-            <span>Headings Found: {progress.detectedHeadings.length}/5</span>
-          </div>
         </div>
       )}
 
-      {/* Error Message */}
-      {error && !isScanning && (
-        <div className="p-4 rounded-lg border bg-red-950/20 border-red-500/30 text-red-300 text-xs">
-          {error}
-        </div>
-      )}
-
-      {/* Completion Summary Card */}
-      {result && !isScanning && (
-        <div
-          className={cn(
-            "p-4 rounded-lg border flex items-start gap-3 text-xs",
-            isComplete
-              ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-300"
-              : "bg-amber-950/20 border-amber-500/30 text-amber-300"
-          )}
-        >
-          {isComplete ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 text-emerald-400" />
-          ) : (
-            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-400" />
-          )}
-          <div className="space-y-1">
-            <p className="font-semibold text-sm">
-              Batch Scan Complete ({result.totalPages} Total Pages Parsed)
-            </p>
-            <p className="opacity-90">
-              Successfully inspected initial 3 pages + remaining pages in 5-page chunks. Detected{' '}
-              {result.foundHeadings.length} of 5 required structural headings across all batches.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Action Submit Button */}
+      <button
+        onClick={handleBackendUpload}
+        disabled={!isValidated || isUploading || isScanning}
+        className={`mt-4 px-4 py-2 rounded text-white font-medium ${
+          isValidated && !isUploading
+            ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
+            : 'bg-gray-400 cursor-not-allowed opacity-60'
+        }`}
+      >
+        {isUploading
+          ? 'Uploading to FastAPI (OCR & RAG)...'
+          : isValidated
+          ? 'Submit Report to AI Pipeline'
+          : 'Upload Locked (Headings Incomplete)'}
+      </button>
     </div>
   );
 }
-
-// Default export as well, so both import styles work
-export default SubPanelAInspector;

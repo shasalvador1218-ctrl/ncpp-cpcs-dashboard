@@ -14,12 +14,39 @@ export type ReportReadOptions = {
 };
 
 const PRIORITY_PAGE_COUNT = 3;
-const MAX_OCR_RENDER_SCALE = 1.5;
-const MAX_OCR_CANVAS_SIDE = 1500;
+const MAX_OCR_RENDER_SCALE = 2;
+const MAX_OCR_CANVAS_SIDE = 2000;
 
 // Assess each page so a text layer elsewhere cannot hide a scanned page.
 export function needsPageOcr(text: string): boolean {
   return text.replace(/[^\p{L}\p{N}]/gu, "").length < 80;
+}
+
+type PdfTextItem = { str: string; transform?: number[]; width?: number; height?: number; hasEOL?: boolean };
+
+// Preserve row breaks and wide column gaps so validation can isolate table cells.
+export function formatPdfTextItems(items: PdfTextItem[]): string {
+  const lines: string[] = [];
+  let line = "";
+  let previous: PdfTextItem | undefined;
+  const finishLine = () => { if (line.trim()) lines.push(line.trim()); line = ""; };
+  for (const item of items) {
+    const y = item.transform?.[5];
+    const previousY = previous?.transform?.[5];
+    if (line && (previous?.hasEOL || (y !== undefined && previousY !== undefined && Math.abs(y - previousY) > 2))) finishLine();
+    if (line && item.str) {
+      const x = item.transform?.[4];
+      const previousX = previous?.transform?.[4];
+      const previousEnd = previousX !== undefined ? previousX + (previous?.width ?? 0) : undefined;
+      const gap = x !== undefined && previousEnd !== undefined ? x - previousEnd : 0;
+      line += gap > Math.max(8, (item.height ?? 10) * 0.75) ? "  " : " ";
+    }
+    line += item.str;
+    if (item.hasEOL) finishLine();
+    previous = item;
+  }
+  finishLine();
+  return lines.join("\n");
 }
 
 export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOptions = {}): Promise<string> {
@@ -41,7 +68,7 @@ export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOpt
       let canvas: HTMLCanvasElement | undefined;
       try {
         const content = await page.getTextContent();
-        const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
+        const text = formatPdfTextItems(content.items.flatMap(item => "str" in item ? [item] : []));
         pages.push(text);
         if (needsPageOcr(text)) {
           onProgress?.(`Reading scanned ${keyPage ? "key " : ""}page ${number} of ${pdf.numPages} with OCR…`);
