@@ -1,4 +1,3 @@
-import { ReportStatusTab } from "@/components/ReportStatusTab";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import napolcomSeal from "../assets/napolcom.png";
@@ -6,6 +5,8 @@ import napolcomSeal from "../assets/napolcom.png";
 import { ArrowRight, Bot, CheckSquare, Diamond, Plus, X } from "lucide-react";
 
 import { RegionalAccessModal } from "@/components/regional-access-modal";
+import OfficialMatrixGate from "@/components/OfficialMatrixGate";
+import OfficialMatrixPortal from "@/components/OfficialMatrixPortal";
 import { cn } from "@/lib/utils";
 
 const rows = [
@@ -163,7 +164,7 @@ function Index() {
       {/* Regional Access Modal (Draft Upload) */}
       <RegionalAccessModal open={gatewayOpen} onOpenChange={setGatewayOpen} />
 
-      {/* Official Matrix Modal */}
+      {/* Official Matrix Modal (login first, then the matrix) */}
       {matrixOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 sm:p-8">
           <div className="relative w-full max-w-6xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-800 bg-[#0B1320] shadow-2xl">
@@ -175,13 +176,13 @@ function Index() {
             >
               <X className="h-5 w-5" />
             </button>
-            <div className="p-2 sm:p-4">
-              <ReportStatusTab
-                onPrintReview={(record) => {
-                  console.log("Printing review for:", record);
-                  window.print();
-                }}
-              />
+            <div className="p-2 pt-16 sm:p-4 sm:pt-16">
+              <OfficialMatrixGate
+                requireFreshSignIn
+                onBack={() => setMatrixOpen(false)}
+              >
+                {(validator) => <OfficialMatrixPortal validator={validator} />}
+              </OfficialMatrixGate>
             </div>
           </div>
         </div>
