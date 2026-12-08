@@ -3,6 +3,10 @@ import { REGIONS, type Quarter } from "./officialMatrixApi";
 // to OCR for scanned pages, so scanned PDFs are no longer read as empty.
 import { extractPdfText } from "./pdf-report-reader";
 
+// Scanned uploads: OCR only the first pages, where the cover letter and report
+// header (region, report type, quarter, date) are. Keeps parsing fast.
+const OCR_PAGE_LIMIT = 3;
+
 export interface ParsedReport {
   hash: string;
   textLength: number;
@@ -121,7 +125,10 @@ export async function parseReport(
 
   const name = file.name.toLowerCase();
   let text = "";
-  if (name.endsWith(".pdf")) text = await extractPdfText(buf.slice(0), onProgress ? { onProgress } : {});
+  if (name.endsWith(".pdf")) text = await extractPdfText(buf.slice(0), {
+      maxOcrPages: OCR_PAGE_LIMIT,
+      ...(onProgress ? { onProgress } : {}),
+    });
   else if (name.endsWith(".docx")) text = await extractDocxText(buf);
   else throw new Error("Only PDF and DOCX files are supported.");
 

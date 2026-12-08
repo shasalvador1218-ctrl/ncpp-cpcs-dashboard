@@ -10,6 +10,8 @@ export type ReportReadOptions = {
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
   onKeyPages?: (result: KeyPagesScanResult) => void;
+  /** Only pages 1..maxOcrPages are OCR'd when scanned; later pages keep their text layer only. Default: all pages. */
+  maxOcrPages?: number;
 };
 
 const PRIORITY_PAGE_COUNT = 3;
@@ -49,7 +51,7 @@ export function formatPdfTextItems(items: PdfTextItem[]): string {
 }
 
 export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOptions = {}): Promise<string> {
-  const { signal, onProgress, onKeyPages } = options;
+  const { signal, onProgress, onKeyPages, maxOcrPages = Number.POSITIVE_INFINITY } = options;
   signal?.throwIfAborted();
   const pdfjs = await import("pdfjs-dist");
   const workerUrl = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
@@ -69,7 +71,7 @@ export async function extractPdfText(buffer: ArrayBuffer, options: ReportReadOpt
         const content = await page.getTextContent();
         const text = formatPdfTextItems(content.items.flatMap(item => "str" in item ? [item] : []));
         pages.push(text);
-        if (needsPageOcr(text)) {
+        if (needsPageOcr(text) && number <= maxOcrPages) {
           onProgress?.(`Reading scanned ${keyPage ? "key " : ""}page ${number} of ${pdf.numPages} with OCR…`);
           if (!ocr) {
             const { createWorker, OEM } = await import("tesseract.js");

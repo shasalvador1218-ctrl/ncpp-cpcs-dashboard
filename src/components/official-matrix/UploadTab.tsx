@@ -257,7 +257,7 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
             </button>
             {step === 2 && progress && (
               <p className="om-muted" role="status" aria-live="polite">
-                {progress} Scanned files are read page by page and can take a minute.
+                {progress} Scanned files are read from the first 3 pages and can take a few seconds per page.
               </p>
             )}
           </div>

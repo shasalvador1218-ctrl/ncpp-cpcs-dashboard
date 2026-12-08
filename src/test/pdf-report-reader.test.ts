@@ -44,6 +44,12 @@ describe("Local PDF text extraction and OCR", () => {
     expect(mocks.destroy).toHaveBeenCalledTimes(1);
     expect(pages.every(page => page.cleanup.mock.calls.length === 1)).toBe(true);
   });
+  it("OCRs only the first maxOcrPages scanned pages", async () => {
+    const pages = setupPages(["", "", "", "", "", ""]);
+    await extractPdfText(new ArrayBuffer(1), { maxOcrPages: 3 });
+    expect(mocks.recognize).toHaveBeenCalledTimes(3);
+    expect(pages.slice(3).every(page => page.render.mock.calls.length === 0)).toBe(true);
+  });
   it("does not load OCR when every page has enough readable text", async () => {
     setupPages(["NAPOLCOM NCR " + "Report details ".repeat(12)]);
     expect(await extractPdfText(new ArrayBuffer(1))).toContain("NAPOLCOM NCR");
