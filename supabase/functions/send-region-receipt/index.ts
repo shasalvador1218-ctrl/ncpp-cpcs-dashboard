@@ -1,6 +1,6 @@
 // Supabase Edge Function: preview or send the auto-reply to a region.
 // Body: { report_id: string, preview?: boolean, resend?: boolean }
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
