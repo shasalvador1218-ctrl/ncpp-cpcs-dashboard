@@ -1,5 +1,4 @@
 import type { Worker } from "tesseract.js";
-import englishLanguage from "@/assets/ocr-english.traineddata.gz.asset.json";
 import { formatPdfTextItems, needsPageOcr } from "./pdf-report-reader";
 
 export type PdfInspection = {
@@ -85,7 +84,8 @@ export async function inspectPdf(buffer: ArrayBuffer, options: PdfInspectOptions
       ocr = await createWorker("eng", OEM.LSTM_ONLY, {
         workerPath: new URL("/ocr/worker.min.js", window.location.origin).href,
         corePath: new URL("/ocr/tesseract-core-lstm.wasm.js", window.location.origin).href,
-        langPath: new URL(".", new URL(englishLanguage.url, window.location.origin)).href,
+        // Self-hosted in public/ocr so OCR works on any host, not only Lovable.
+              langPath: new URL("/ocr/", window.location.origin).href,
         workerBlobURL: false,
         cacheMethod: "none",
       });

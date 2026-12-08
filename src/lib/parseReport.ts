@@ -1,4 +1,7 @@
 import { REGIONS, type Quarter } from "./officialMatrixApi";
+// Same reader the Regional Self-Check uses: reads the text layer and falls back
+// to OCR for scanned pages, so scanned PDFs are no longer read as empty.
+import { extractPdfText } from "./pdf-report-reader";
 
 export interface ParsedReport {
   hash: string;
@@ -9,7 +12,6 @@ export interface ParsedReport {
   quarter: Quarter | undefined;
   reportingOffice: string;
   dateOfReport: string;
-  summary: string;
 }
 
 async function sha256Hex(buf: ArrayBuffer): Promise<string> {
@@ -17,26 +19,6 @@ async function sha256Hex(buf: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-}
-
-async function extractPdfText(buf: ArrayBuffer): Promise<string> {
-  // Loaded on demand so the server-side render never touches pdf.js.
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    "pdfjs-dist/build/pdf.worker.min.mjs",
-    import.meta.url,
-  ).toString();
-
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
-  const pages = Math.min(pdf.numPages, 40);
-  let text = "";
-  for (let i = 1; i <= pages; i++) {
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    text +=
-      content.items.map((it) => ("str" in it ? it.str : "")).join(" ") + "\n";
-  }
-  return text;
 }
 
 async function extractDocxText(buf: ArrayBuffer): Promise<string> {
@@ -129,21 +111,17 @@ function detectOffice(text: string): string {
   return m ? m[0].replace(/\s+/g, " ").trim() : "";
 }
 
-function detectSummary(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const idx = flat.search(/summary/i);
-  const start = idx >= 0 ? idx : 0;
-  return flat.slice(start, start + 700).trim();
-}
-
 /** Reads the file, hashes it, and detects the details the checks compare against. */
-export async function parseReport(file: File): Promise<ParsedReport> {
+export async function parseReport(
+  file: File,
+  onProgress?: (message: string) => void,
+): Promise<ParsedReport> {
   const buf = await file.arrayBuffer();
   const hash = await sha256Hex(buf);
 
   const name = file.name.toLowerCase();
   let text = "";
-  if (name.endsWith(".pdf")) text = await extractPdfText(buf);
+  if (name.endsWith(".pdf")) text = await extractPdfText(buf.slice(0), onProgress ? { onProgress } : {});
   else if (name.endsWith(".docx")) text = await extractDocxText(buf);
   else throw new Error("Only PDF and DOCX files are supported.");
 
@@ -156,6 +134,5 @@ export async function parseReport(file: File): Promise<ParsedReport> {
     quarter: detectQuarter(text),
     reportingOffice: detectOffice(text),
     dateOfReport: detectDate(text),
-    summary: detectSummary(text),
   };
 }

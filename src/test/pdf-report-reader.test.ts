@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText, needsPageOcr } from "@/lib/pdf-report-reader";
 import { checkRegionAlignment } from "@/lib/report-validation";
-import englishLanguage from "@/assets/ocr-english.traineddata.gz.asset.json";
 
 const mocks = vi.hoisted(() => ({
   getDocument: vi.fn(), createWorker: vi.fn(), recognize: vi.fn(), terminate: vi.fn(), destroy: vi.fn(),
@@ -38,7 +37,7 @@ describe("Local PDF text extraction and OCR", () => {
     expect(pages.every(page => page.getTextContent.mock.calls.length === 1)).toBe(true);
     expect(mocks.recognize).toHaveBeenCalledTimes(2);
     expect(mocks.createWorker).toHaveBeenCalledTimes(1);
-    expect(mocks.createWorker).toHaveBeenCalledWith("eng", 1, expect.objectContaining({ cacheMethod: "none", langPath: new URL(".", new URL(englishLanguage.url, window.location.origin)).href }));
+    expect(mocks.createWorker).toHaveBeenCalledWith("eng", 1, expect.objectContaining({ cacheMethod: "none", langPath: new URL("/ocr/", window.location.origin).href }));
     expect(checkRegionAlignment(text, "National Capital Region (NCR)").passed).toBe(true);
     expect(text).toContain("3rd Quarter, CY 2025");
     expect(mocks.terminate).toHaveBeenCalledTimes(1);

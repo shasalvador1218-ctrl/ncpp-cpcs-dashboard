@@ -148,7 +148,6 @@ export interface SaveReportInput {
   year: number;
   quarter: Quarter;
   parsedData: Record<string, string>;
-  regionSummary: string;
   status: ReportStatus;
   comment: string | null;
   validator: Validator;
@@ -176,7 +175,8 @@ export async function saveReport(input: SaveReportInput): Promise<OfficialReport
     file_path: path,
     file_hash: input.hash,
     parsed_data: input.parsedData,
-    region_summary: input.regionSummary,
+    // Filled in later from the Intelligent Data Review tab, after a validator approves the AI draft.
+    region_summary: null,
     status: input.status,
     validator_email: input.validator.email,
     validator_name: input.validator.full_name,

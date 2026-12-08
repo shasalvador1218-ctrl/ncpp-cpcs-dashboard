@@ -105,10 +105,10 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
   const [checks, setChecks] = useState<Check[]>([]);
   const [office, setOffice] = useState("");
   const [reportDate, setReportDate] = useState("");
-  const [summary, setSummary] = useState("");
   const [comment, setComment] = useState("");
   const [saveAs, setSaveAs] = useState<ReportStatus>("uploaded");
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState("");
 
   const thisYear = new Date().getFullYear();
   const years = [thisYear - 2, thisYear - 1, thisYear, thisYear + 1];
@@ -120,7 +120,6 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
     setChecks([]);
     setOffice("");
     setReportDate("");
-    setSummary("");
     setComment("");
     setSaveAs("uploaded");
     setError(null);
@@ -135,7 +134,8 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
 
     setStep(2);
     try {
-      const p = await parseReport(file);
+      setProgress("Reading the document…");
+      const p = await parseReport(file, setProgress);
       const [dup, existing] = await Promise.all([
         findDuplicateByHash(p.hash),
         findExistingForPeriod(regionCode, reportType, year, quarter),
@@ -144,11 +144,12 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
       setChecks(buildChecks(p, { regionCode, reportType, year, quarter }, dup, existing));
       setOffice(p.reportingOffice);
       setReportDate(p.dateOfReport);
-      setSummary(p.summary);
       setStep(3);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read the file.");
       setStep(1);
+    } finally {
+      setProgress("");
     }
   }
 
@@ -168,7 +169,6 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
         year,
         quarter,
         parsedData: { "Reporting office": office, "Date of report": reportDate },
-        regionSummary: summary,
         status: saveAs,
         comment: comment.trim() || null,
         validator,
@@ -255,6 +255,11 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
             <button type="button" className="om-btn-primary" onClick={handleParse} disabled={step === 2}>
               {step === 2 ? "CHECKING…" : "PARSE AND CHECK"}
             </button>
+            {step === 2 && progress && (
+              <p className="om-muted" role="status" aria-live="polite">
+                {progress} Scanned files are read page by page and can take a minute.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -312,8 +317,9 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
               </div>
             </div>
 
-            <label className="om-label om-top" htmlFor="om-summary">SUMMARY BY THE REGION</label>
-            <textarea id="om-summary" className="om-textarea om-tall" value={summary} onChange={(e) => setSummary(e.target.value)} />
+            <p className="om-muted om-top">
+              The region&apos;s summary is drafted in the Intelligent Data Review tab and added to the matrix once a validator approves it.
+            </p>
 
             <div className="om-two om-top">
               <div>

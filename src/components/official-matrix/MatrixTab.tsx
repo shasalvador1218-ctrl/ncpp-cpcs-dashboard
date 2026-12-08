@@ -240,7 +240,13 @@ export default function MatrixTab({
             </dl>
 
             <div className="om-label">SUMMARY BY THE REGION</div>
-            <div className="om-summary">{selected.region_summary || "No summary recorded."}</div>
+            {selected.region_summary ? (
+              <div className="om-summary">{selected.region_summary}</div>
+            ) : (
+              <div className="om-summary om-summary-pending">
+                Summary pending AI review. It is drafted in the Intelligent Data Review tab and appears here once a validator approves it.
+              </div>
+            )}
 
             <div className="om-label">VALIDATOR COMMENT</div>
             <textarea

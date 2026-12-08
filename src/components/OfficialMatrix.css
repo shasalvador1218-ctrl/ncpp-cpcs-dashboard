@@ -60,6 +60,7 @@
 .om-kv dt { color: var(--dim); } .om-kv dd { margin: 0; color: #dbe6ee; word-break: break-word; }
 .om-kv-row { display: contents; }
 .om-summary { background: var(--field); border: 1px solid var(--field-border); border-radius: 10px; padding: 12px; font-size: 12.5px; line-height: 1.55; color: #dbe6ee; margin-bottom: 14px; max-height: 180px; overflow: auto; }
+.om-summary-pending { color: var(--dim); font-style: italic; }
 .om-textarea { width: 100%; min-height: 84px; border: 1px solid var(--field-border); background: var(--field); color: #fff; border-radius: 10px; padding: 12px; font: 400 12.5px/1.5 inherit; font-family: inherit; resize: vertical; }
 .om-tall { min-height: 120px; }
 .om-actions { display: flex; gap: 10px; margin-top: 14px; }
