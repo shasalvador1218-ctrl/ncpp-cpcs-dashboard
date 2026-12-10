@@ -104,7 +104,18 @@ export default function OfficialMatrixGate({
     setLoading(false);
 
     if (signInError || !data.session) {
-      setError("Invalid email or password.");
+      const msg = signInError?.message ?? "";
+      if (/email not confirmed/i.test(msg)) {
+        setError(
+          "This email has not been confirmed yet. Ask the administrator to confirm the account in Supabase (Authentication > Users).",
+        );
+      } else if (/invalid login credentials/i.test(msg)) {
+        setError(
+          "Invalid email or password. If this account was just created, check that it exists under Authentication > Users in Supabase.",
+        );
+      } else {
+        setError(msg ? `Sign-in failed: ${msg}` : "Sign-in failed. Please try again.");
+      }
       return;
     }
 

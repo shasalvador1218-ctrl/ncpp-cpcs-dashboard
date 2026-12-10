@@ -111,6 +111,7 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
   const [override, setOverride] = useState(false);
+  const [showBlocked, setShowBlocked] = useState(false);
 
   const thisYear = new Date().getFullYear();
   const years = [thisYear - 2, thisYear - 1, thisYear, thisYear + 1];
@@ -130,6 +131,7 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
     setComment("");
     setSaveAs("uploaded");
     setOverride(false);
+    setShowBlocked(false);
     setError(null);
     setStep(1);
     if (fileInput.current) fileInput.current.value = "";
@@ -148,8 +150,12 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
         findDuplicateByHash(p.hash),
         findExistingForPeriod(regionCode, reportType, year, quarter),
       ]);
+      const built = buildChecks(p, { regionCode, reportType, year, quarter }, dup, existing);
       setParsed(p);
-      setChecks(buildChecks(p, { regionCode, reportType, year, quarter }, dup, existing));
+      setChecks(built);
+      setOverride(false);
+      // Tell the validator right away why saving is blocked.
+      setShowBlocked(built.some((c) => c.state === "fail"));
       setOffice(p.reportingOffice);
       setReportDate(p.dateOfReport);
       setStep(3);
@@ -163,6 +169,10 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
 
   async function handleSave() {
     if (!file || !parsed) return;
+    if (blocked) {
+      setShowBlocked(true);
+      return;
+    }
     if (saveAs === "returned" && !comment.trim()) {
       return setError("Add a comment explaining why the report is returned.");
     }
@@ -359,37 +369,104 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
               ))}
             </div>
 
-            {failed.length > 0 && (
-              <div className="om-blocked" role="alert">
-                <b>Save is blocked by {failed.length} failed check{failed.length > 1 ? "s" : ""}:</b>
-                <ul>
-                  {failed.map((c) => (
-                    <li key={c.id}>
-                      {c.label}. {c.detail}
-                    </li>
-                  ))}
-                </ul>
-                {dupFailed ? (
-                  <p>This exact file is already in the matrix. Choose a different file, or open the existing record in the Matrix tab.</p>
-                ) : (
-                  <label className="om-override">
-                    <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
-                    I checked the document myself and the selected region, type and period are correct. Save anyway.
-                  </label>
-                )}
-                <p>
-                  Or click BACK to change the region, report type, year or quarter.
-                </p>
-              </div>
+            {blocked && (
+              <p className="om-blocked-hint" role="status">
+                Saving is blocked.{" "}
+                <button type="button" className="om-link" onClick={() => setShowBlocked(true)}>
+                  See why
+                </button>
+              </p>
             )}
 
             <div className="om-actions om-end">
               <button type="button" className="om-btn-ghost" onClick={reset} disabled={step === 4}>
                 BACK
               </button>
-              <button type="button" className="om-btn-primary" onClick={handleSave} disabled={blocked || step === 4}>
+              <button type="button" className="om-btn-primary" onClick={handleSave}
+                disabled={step === 4}
+                aria-disabled={blocked}
+                data-blocked={blocked ? "true" : undefined}
+                title={blocked ? "Saving is blocked. Click to see why." : undefined}
+              >
                 {step === 4 ? "SAVING…" : "SAVE TO MATRIX"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBlocked && failed.length > 0 && (
+        <div
+          className="om-overlay"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="om-blocked-title"
+          onClick={() => setShowBlocked(false)}
+        >
+          <div className="om-popup om-popup-warn" onClick={(e) => e.stopPropagation()}>
+            <div className="om-popup-x" aria-hidden="true">!</div>
+            <h3 id="om-blocked-title">This report can&apos;t be saved yet</h3>
+            <p className="om-popup-sub">
+              {failed.length} automatic check{failed.length > 1 ? "s" : ""} failed. SAVE TO MATRIX stays off until {failed.length > 1 ? "they are" : "it is"} fixed.
+            </p>
+
+            <ul className="om-blocked-list">
+              {failed.map((c) => (
+                <li key={c.id}>
+                  <span className="om-check-icon fail" aria-hidden="true">✕</span>
+                  <span>
+                    <b>{c.label}</b>
+                    {c.detail && <em className="om-detail"> {c.detail}</em>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {dupFailed ? (
+              <p className="om-blocked-help">
+                This exact file is already in the Official Matrix. Choose a different file (for example, a revised
+                version), or open the existing record in the Matrix tab.
+              </p>
+            ) : (
+              <>
+                <p className="om-blocked-help">
+                  Go BACK and correct the region, report type, year or quarter. If you checked the document and your
+                  selection is right, the reader may have misread it and you can save anyway.
+                </p>
+                <label className="om-override">
+                  <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+                  I checked the document myself and the selected region, type and period are correct.
+                </label>
+              </>
+            )}
+
+            <div className="om-popup-actions">
+              <button
+                type="button"
+                className="om-btn-ghost"
+                onClick={() => {
+                  reset();
+                }}
+              >
+                {dupFailed ? "CHOOSE ANOTHER FILE" : "BACK"}
+              </button>
+              {dupFailed ? (
+                <button type="button" className="om-btn-primary" onClick={() => setShowBlocked(false)}>
+                  OK
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="om-btn-primary"
+                  disabled={!override}
+                  onClick={() => {
+                    setShowBlocked(false);
+                    void handleSave();
+                  }}
+                >
+                  SAVE ANYWAY
+                </button>
+              )}
             </div>
           </div>
         </div>

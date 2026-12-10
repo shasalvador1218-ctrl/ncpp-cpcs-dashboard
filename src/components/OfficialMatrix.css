@@ -129,9 +129,13 @@ button.om-region-chip { color: inherit; font-family: inherit; cursor: pointer; }
 button.om-region-chip:hover { border-color: var(--green); }
 .om-count { font-size: 11px; color: var(--green); font-weight: 600; }
 
-/* Why Save is disabled */
-.om-blocked { margin-top: 14px; border: 1px solid #7a3b3b; background: #2a1517; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: #f2c9c9; }
-.om-blocked ul { margin: 6px 0 6px 18px; padding: 0; }
-.om-blocked p { margin: 6px 0 0; color: var(--muted); }
-.om-override { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; color: #fff; cursor: pointer; }
+/* Why Save is blocked: inline hint + pop-up */
+.om-blocked-hint { margin: 14px 0 0; font-size: 12.5px; color: #f2a3a3; text-align: right; }
+.om-btn-primary[data-blocked="true"] { opacity: .45; cursor: not-allowed; }
+.om-popup-warn { border-color: #7a3b3b; }
+.om-popup-x { width: 52px; height: 52px; border-radius: 50%; background: #e26464; color: #2a0b0b; font-size: 28px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; }
+.om-blocked-list { list-style: none; margin: 0; padding: 12px 14px; border: 1px solid #7a3b3b; background: #2a1517; border-radius: 12px; display: grid; gap: 10px; font-size: 13px; color: #f6d6d6; }
+.om-blocked-list li { display: flex; gap: 10px; align-items: flex-start; }
+.om-blocked-help { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.om-override { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 13px; color: #fff; cursor: pointer; }
 .om-override input { margin-top: 2px; }

@@ -1,0 +1,293 @@
+// @ts-nocheck
+// useRegionAnalytics.ts
+// Data layer for the Intelligent Data Review tabs (Analytics + Executive Review). CSOP only.
+//
+// Reads the tables that worker.py fills from Official Matrix uploads (see schema.sql):
+//   official_matrix_uploads   id, region_code, year, quarter, file_name, created_at
+//   idr_extractions           upload_id, review_status ('for_review'|'approved'|'returned'),
+//                             validator_name, validator_comment, reviewed_at, extracted_at,
+//                             checks (jsonb), focus_mentions (jsonb), error
+//   idr_programs              upload_id, name, province, focus, page
+//   idr_crime_outcomes        upload_id, office, metric, value_num, value_text, before_num, after_num, page
+//   idr_community_outcomes    upload_id, measure, value, needs_check
+// RLS (idr_can_read) already limits a regional user to their own region_code.
+//
+// Optional national benchmark: a view that exposes totals only, e.g.
+//   create view idr_national_review_days as
+//     select year, quarter, percentile_cont(0.5) within group (order by
+//       extract(epoch from (e.reviewed_at - u.created_at))/86400)::int as median_days
+//     from idr_extractions e join official_matrix_uploads u on u.id = e.upload_id
+//     where e.reviewed_at is not null group by year, quarter;
+// If the view is missing, the national line is simply not drawn.
+
+import { useEffect, useMemo, useState } from "react";
+
+export const REPORT_TYPE = "CSOP";
+export const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
+
+const TABLES = {
+  uploads: "official_matrix_uploads",
+  extractions: "idr_extractions",
+  programs: "idr_programs",
+  crime: "idr_crime_outcomes",
+  community: "idr_community_outcomes",
+  benchmark: "idr_national_review_days",
+};
+
+// review_status in the database -> label shown in the UI
+export const STATUS_LABEL = {
+  approved: "Approved",
+  for_review: "For review",
+  returned: "Returned",
+  processing: "Processing",
+  error: "Parse error",
+};
+
+// Normalise "Q2-2026", "q2", "2" -> "Q2" (same rule as extract.normalize_quarter)
+export function normQuarter(q) {
+  const m = String(q ?? "").match(/[1-4]/);
+  return m ? `Q${m[0]}` : null;
+}
+
+const daysBetween = (a, b) =>
+  a && b ? Math.max(0, Math.round((new Date(b) - new Date(a)) / 86400000)) : null;
+
+const median = (arr) => {
+  const v = arr.filter((x) => x != null).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+};
+
+const isCsop = (checks) => {
+  const c = (checks || []).find((x) => /report type is csop/i.test(x.label || ""));
+  return !c || c.result !== "FAIL"; // keep when not yet checked; drop when the check failed
+};
+
+/* ---------------------------------------------------------------- fetch */
+
+async function fetchFromSupabase(supabase, regionCode, year) {
+  const scope = (q) => q.eq("region_code", regionCode).eq("year", year);
+  const [ups, exts, progs, crime, comm, bench] = await Promise.all([
+    scope(supabase.from(TABLES.uploads).select("id, region_code, year, quarter, file_name, created_at")),
+    scope(supabase.from(TABLES.extractions).select("*")),
+    scope(supabase.from(TABLES.programs).select("upload_id, name, province, focus, page")),
+    scope(supabase.from(TABLES.crime).select("upload_id, office, metric, value_num, value_text, before_num, after_num, page")),
+    scope(supabase.from(TABLES.community).select("upload_id, measure, value, needs_check")),
+    supabase.from(TABLES.benchmark).select("*").eq("year", year),
+  ]);
+  for (const r of [ups, exts, progs, crime, comm]) if (r.error) throw r.error;
+  return {
+    uploads: ups.data ?? [],
+    extractions: exts.data ?? [],
+    programs: progs.data ?? [],
+    crime: crime.data ?? [],
+    community: comm.data ?? [],
+    benchmark: bench.error ? [] : bench.data ?? [],
+  };
+}
+
+/* ----------------------------------------------------------------- mock */
+// Used when no Supabase client is passed (preview / local dev).
+// Q3 mirrors what extract.py reads from sample_CSOP_R2_Q3_2026.pdf; the other quarters are invented.
+
+function mockData(regionCode, year) {
+  const d = (m, day) => new Date(year, m, day).toISOString();
+  const pass = (q) => [
+    { label: "Report type is CSOP", result: "PASS" },
+    { label: "Region matches the upload's region", result: "PASS" },
+    { label: `Year in document = CY ${year}`, result: "PASS" },
+    { label: `Quarter in document = ${q}`, result: "PASS" },
+  ];
+  const uploads = [
+    { id: "u1", quarter: "Q1", file_name: `CSOP_${regionCode}_Q1_${year}.pdf`, created_at: d(3, 8) },
+    { id: "u2", quarter: "Q2", file_name: `CSOP_${regionCode}_Q2_${year}.pdf`, created_at: d(6, 10) },
+    { id: "u3", quarter: "Q2", file_name: `CSOP_${regionCode}_Q2_${year}_v2.pdf`, created_at: d(6, 24) },
+    { id: "u4", quarter: "Q3", file_name: `sample_CSOP_${regionCode}_Q3_${year}.pdf`, created_at: d(9, 12) },
+    { id: "u5", quarter: "Q4", file_name: `CSOP_${regionCode}_Q4_${year}.pdf`, created_at: d(11, 8) },
+  ].map((u) => ({ ...u, region_code: regionCode, year }));
+  const ext = (upload_id, q, review_status, reviewed, v, c, checks) => ({
+    upload_id, region_code: regionCode, year, quarter: q, review_status,
+    validator_name: v, validator_comment: c, reviewed_at: reviewed,
+    extracted_at: uploads.find((u) => u.id === upload_id).created_at,
+    checks: checks || pass(q), error: null,
+  });
+  const extractions = [
+    ext("u1", "Q1", "approved", d(3, 13), "J. Dela Cruz", "Complete. Annexes and endorsement attached."),
+    ext("u2", "Q2", "returned", d(6, 16), "M. Santos", "Quarter on the cover page does not match Q2. Please correct and resubmit.",
+      [...pass("Q2").slice(0, 3), { label: "Quarter in document = Q2", result: "CHECK" }]),
+    ext("u3", "Q2", "approved", d(6, 28), "M. Santos", "Resubmission accepted."),
+    ext("u4", "Q3", "approved", d(9, 19), "R. Villanueva", "Validated. Good documentation of road-safety and school programs."),
+    ext("u5", "Q4", "for_review", null, null, null),
+  ];
+  const P = (upload_id, name, province, focus) => ({ upload_id, name, province, focus, page: 1 });
+  const programs = [
+    P("u1", "Project BIDA Barangay", "Cagayan", "Anti-drug"),
+    P("u1", "Oplan Ligtas Eskwela", "Isabela", "Youth"),
+    P("u1", "Project Bantay Purok", "Quirino", "Barangay"),
+    P("u1", "Project Paalala sa Kalsada", "Nueva Vizcaya", "IEC"),
+    P("u3", "Project C.H.A.R.M.E.D.", "Quirino", "Women/Children"),
+    P("u3", "Project KINANG", "Nueva Vizcaya", "Youth"),
+    P("u3", "Oplan Tanod Patrol", "Isabela", "Barangay"),
+    P("u3", "Project BIDA Eskwela", "Cagayan", "Anti-drug"),
+    P("u3", "Project KALSADA (KALigtasan Sa Daan)", "Cagayan", "IEC"),
+    // Q3 = actual output of extract.py on the sample CSOP
+    P("u4", "Project KALSADA (KALigtasan Sa Daan)", "Cagayan", "IEC"),
+    P("u4", "Project Paalala sa Kalsada & CARE", "Isabela", "IEC"),
+    P("u4", "Project KINANG", "Nueva Vizcaya", "Youth"),
+    P("u4", "Project C.H.A.R.M.E.D.", "Quirino", "Women/Children"),
+    P("u4", "Project PAALALA / Project Paalala PO", "Batanes", "Barangay"),
+    P("u5", "Project KALSADA (KALigtasan Sa Daan)", "Cagayan", "IEC"),
+    P("u5", "Project KINANG", "Nueva Vizcaya", "Youth"),
+  ];
+  const C = (upload_id, office, metric, value_num, value_text) =>
+    ({ upload_id, office, metric, value_num, value_text, before_num: null, after_num: null, page: 1 });
+  const crime = [
+    C("u1", "Tuguegarao CPS", "Reported overall crime reduction", 12, "12%"),
+    C("u3", "Ilagan CPS", "Reported overall crime reduction", 15, "15%"),
+    C("u3", "Basco MPS", "Reported zero-crime record", 0, "0"),
+    C("u4", "Basco MPS", "Reported overall crime reduction", 20, "20%"),
+    C("u4", "Mahatao MPS", "Reported index and non-index crimes", 0, "0"),
+    C("u4", "Uyugan MPS", "Reported zero-crime record", 0, "0"),
+  ];
+  const M = (upload_id, measure, value, needs_check = false) => ({ upload_id, measure, value, needs_check });
+  const community = [
+    M("u1", "Prevention campaigns", 164), M("u1", "Partner groups", 140), M("u1", "Coordination meetings", 88),
+    M("u3", "Prevention campaigns", 188), M("u3", "Partner groups", 152), M("u3", "Coordination meetings", 97, true),
+    // Q3 = actual output of extract.py on the sample CSOP
+    M("u4", "Prevention campaigns", 210), M("u4", "Partner groups", 175), M("u4", "Functional triumvirates", 105),
+    M("u4", "Coordination meetings", 105), M("u4", "Integrated POPS plans", 78), M("u4", "Local issuances", 38),
+    M("u4", "Joint initiatives", 27),
+  ];
+  const benchmark = QUARTERS.map((q, i) => ({ year, quarter: q, median_days: [8, 7, 7, 6][i] }));
+  return { uploads, extractions, programs, crime, community, benchmark };
+}
+
+/* ----------------------------------------------------------------- hook */
+
+export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All" }) {
+  const [raw, setRaw] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    const p = supabase ? fetchFromSupabase(supabase, regionCode, year) : Promise.resolve(mockData(regionCode, year));
+    p.then((d) => alive && setRaw(d))
+      .catch((e) => alive && setError(e))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [supabase, regionCode, year]);
+
+  // One normalised list of CSOP submissions (upload + its extraction)
+  const data = useMemo(() => {
+    if (!raw) return null;
+    const extBy = Object.fromEntries(raw.extractions.map((e) => [e.upload_id, e]));
+    const documents = raw.uploads
+      .map((u) => {
+        const e = extBy[u.id];
+        const statusKey = !e ? "processing" : e.error ? "error" : e.review_status;
+        const checks = e?.checks || [];
+        return {
+          id: u.id,
+          region_code: u.region_code,
+          year: u.year,
+          quarter: normQuarter(u.quarter),
+          file_name: u.file_name,
+          submitted_at: u.created_at,
+          validated_at: e?.reviewed_at ?? null,
+          validator_name: e?.validator_name ?? null,
+          validator_comment: e?.error ? `Could not read the file: ${e.error}` : e?.validator_comment ?? null,
+          status: STATUS_LABEL[statusKey] || statusKey,
+          statusKey,
+          checks,
+          checksPassed: checks.filter((c) => c.result === "PASS").length,
+          checksTotal: checks.length,
+          turnaround: daysBetween(u.created_at, e?.reviewed_at),
+        };
+      })
+      .filter((d) => d.quarter && isCsop(d.checks))
+      .sort((a, b) => new Date(b.submitted_at) - new Date(a.submitted_at));
+    // version number within each quarter (oldest = v1)
+    QUARTERS.forEach((q) => {
+      documents.filter((d) => d.quarter === q).reverse().forEach((d, i) => (d.version = i + 1));
+    });
+    return { ...raw, documents };
+  }, [raw]);
+
+  const analytics = useMemo(() => {
+    if (!data) return null;
+    const { documents, programs: progsAll, crime: crimeAll, community: commAll } = data;
+    const inQ = (q) => quarter === "All" || q === quarter;
+
+    const quarters = QUARTERS.map((q) => {
+      const history = documents.filter((d) => d.quarter === q);
+      const latest = history[0] ?? null;
+      const approved = latest?.statusKey === "approved";
+      return {
+        quarter: q,
+        latest,
+        history,
+        returnedCount: history.filter((d) => d.statusKey === "returned").length,
+        programs: approved ? progsAll.filter((p) => p.upload_id === latest.id).length : 0,
+        stations: approved ? new Set(crimeAll.filter((c) => c.upload_id === latest.id).map((c) => c.office)).size : 0,
+      };
+    });
+
+    // figures come only from the approved (latest) version of each quarter
+    const approvedIds = new Set(quarters.filter((q) => q.latest?.statusKey === "approved" && inQ(q.quarter)).map((q) => q.latest.id));
+    const qOf = Object.fromEntries(documents.map((d) => [d.id, d.quarter]));
+    const progs = progsAll.filter((p) => approvedIds.has(p.upload_id)).map((p) => ({ ...p, quarter: qOf[p.upload_id] }));
+    const crime = crimeAll.filter((c) => approvedIds.has(c.upload_id)).map((c) => ({ ...c, quarter: qOf[c.upload_id] }));
+    const comm = commAll.filter((c) => approvedIds.has(c.upload_id)).map((c) => ({ ...c, quarter: qOf[c.upload_id] }));
+    const docs = documents.filter((d) => inQ(d.quarter));
+    const inScope = quarters.filter((q) => inQ(q.quarter));
+
+    const count = (rows, key) => {
+      const m = {};
+      rows.forEach((r) => (m[r[key] || "Unspecified"] = (m[r[key] || "Unspecified"] || 0) + 1));
+      return Object.entries(m).map(([name, n]) => ({ name, programs: n })).sort((a, b) => b.programs - a.programs);
+    };
+
+    // community measures: one row per measure, value per quarter
+    const measures = {};
+    comm.forEach((c) => {
+      const r = (measures[c.measure] ??= { measure: c.measure, total: 0, needsCheck: false, byQuarter: {} });
+      r.byQuarter[c.quarter] = c.value;
+      r.total += Number(c.value) || 0;
+      r.needsCheck = r.needsCheck || c.needs_check;
+    });
+
+    return {
+      kpis: {
+        approved: inScope.filter((q) => q.latest?.statusKey === "approved").length,
+        quartersInScope: inScope.length,
+        firstPass: inScope.filter((q) => q.latest?.statusKey === "approved" && q.returnedCount === 0).length,
+        decidedQuarters: inScope.filter((q) => ["approved", "returned"].includes(q.latest?.statusKey)).length,
+        medianTurnaround: median(docs.map((d) => d.turnaround)),
+        programs: progs.length,
+        stations: new Set(crime.map((c) => c.office)).size,
+      },
+      quarters,
+      perQuarter: quarters.map((q) => ({ quarter: q.quarter, Programs: q.programs })),
+      turnaround: QUARTERS.map((q) => ({
+        quarter: q,
+        region: median(documents.filter((d) => d.quarter === q).map((d) => d.turnaround)),
+        national: data.benchmark.find((b) => normQuarter(b.quarter) === q)?.median_days ?? null,
+      })),
+      hasBenchmark: data.benchmark.length > 0,
+      byFocus: count(progs, "focus").map((r) => ({ focus: r.name, programs: r.programs })),
+      byProvince: count(progs, "province").map((r) => ({ province: r.name, programs: r.programs })),
+      crime: [...crime].sort((a, b) => (a.quarter < b.quarter ? 1 : -1)),
+      community: Object.values(measures).sort((a, b) => b.total - a.total),
+      recent: docs,
+      returnedNotes: docs.filter((d) => d.statusKey === "returned" || d.statusKey === "error"),
+    };
+  }, [data, quarter]);
+
+  return { analytics, data, loading, error };
+}
