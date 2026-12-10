@@ -44,13 +44,14 @@ export default function OfficialMatrixPortal({ validator }: Props) {
     void load();
   }, [load]);
 
-  function openReceipt(reportId: string) {
-    const r = reports.find((x) => x.id === reportId);
-    if (r) setReceiptFor(r);
+  function openReceipt(report: OfficialReport) {
+    setReceiptFor(report);
   }
 
   async function handleSaved(saved: OfficialReport) {
     // Show the saved period in the matrix, then offer the auto-reply.
+    // Put the saved row in the list right away, so it shows even before the reload finishes.
+    setReports((prev) => [saved, ...prev.filter((r) => r.id !== saved.id)]);
     setYear(saved.year);
     setQuarter(saved.quarter);
     setTab("matrix");

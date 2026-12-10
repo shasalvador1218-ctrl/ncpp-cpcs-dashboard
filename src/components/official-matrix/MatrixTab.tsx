@@ -19,7 +19,7 @@ interface Props {
   quarter: Quarter;
   onPeriodChange: (year: number, quarter: Quarter) => void;
   onChanged: () => void;
-  onOpenReceipt: (reportId: string) => void;
+  onOpenReceipt: (report: OfficialReport) => void;
 }
 
 const STATUS_LABEL: Record<ReportStatus, string> = {
@@ -60,6 +60,24 @@ export default function MatrixTab({
   const [actError, setActError] = useState<string | null>(null);
 
   const uploaded = useMemo(() => reports.filter((r) => r.status === "uploaded"), [reports]);
+  // One chip per region, even when several validators uploaded for it.
+  const uploadedByRegion = useMemo(() => {
+    const m = new Map<string, { latest: OfficialReport; count: number }>();
+    for (const r of uploaded) {
+      const cur = m.get(r.region_code);
+      if (!cur) m.set(r.region_code, { latest: r, count: 1 });
+      else {
+        cur.count += 1;
+        if (r.uploaded_at > cur.latest.uploaded_at) cur.latest = r;
+      }
+    }
+    return Array.from(m.values());
+  }, [uploaded]);
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: reports.length, for_review: 0, uploaded: 0, returned: 0 };
+    for (const r of reports) c[r.status] += 1;
+    return c;
+  }, [reports]);
   const visible = useMemo(
     () => (filter === "all" ? reports : reports.filter((r) => r.status === filter)),
     [reports, filter],
@@ -85,8 +103,12 @@ export default function MatrixTab({
     setActError(null);
     try {
       const updated = await updateStatus(selected.id, status, comment.trim() || null, validator);
+      // Keep the report on screen after its status changes, instead of letting the
+      // current filter (e.g. "For review") hide it.
+      if (filter !== "all" && filter !== status) setFilter("all");
+      setSelectedId(updated.id);
       onChanged();
-      if (status === "uploaded") onOpenReceipt(updated.id);
+      if (status === "uploaded") onOpenReceipt(updated);
     } catch (e) {
       setActError(e instanceof Error ? e.message : "Update failed.");
     } finally {
@@ -109,7 +131,7 @@ export default function MatrixTab({
           className="om-link"
           onClick={(e) => {
             e.stopPropagation();
-            onOpenReceipt(r.id);
+            onOpenReceipt(r);
           }}
         >
           {r.receipt_status === "failed" ? "Retry" : "Send"}
@@ -126,18 +148,28 @@ export default function MatrixTab({
 
         <div className="om-card">
           <div className="om-label">
-            REGIONS WITH UPLOADED REPORTS · {year} {quarter} ({uploaded.length})
+            REGIONS WITH UPLOADED REPORTS · {year} {quarter} ({uploadedByRegion.length})
           </div>
-          {uploaded.length === 0 ? (
+          {uploadedByRegion.length === 0 ? (
             <p className="om-muted">No region has an uploaded report for this period yet.</p>
           ) : (
             <div className="om-chips">
-              {uploaded.map((r) => (
-                <div className="om-region-chip" key={r.id}>
+              {uploadedByRegion.map(({ latest, count }) => (
+                <button
+                  type="button"
+                  className="om-region-chip"
+                  key={latest.region_code}
+                  title="Show this region's uploaded reports"
+                  onClick={() => {
+                    setFilter("uploaded");
+                    select(latest);
+                  }}
+                >
                   <span className="om-check" aria-hidden="true">✓</span>
-                  <b>{regionName(r.region_code)}</b>
-                  <i>{fmtDate(r.uploaded_at)}</i>
-                </div>
+                  <b>{regionName(latest.region_code)}</b>
+                  <i>{fmtDate(latest.uploaded_at)}</i>
+                  {count > 1 && <span className="om-count">×{count}</span>}
+                </button>
               ))}
             </div>
           )}
@@ -152,7 +184,7 @@ export default function MatrixTab({
               className={filter === f ? "om-chip on" : "om-chip"}
               onClick={() => setFilter(f)}
             >
-              {f === "all" ? "All" : STATUS_LABEL[f]}
+              {f === "all" ? "All" : STATUS_LABEL[f]} ({counts[f]})
             </button>
           ))}
           <span className="om-period">
@@ -184,6 +216,7 @@ export default function MatrixTab({
             <thead>
               <tr>
                 <th>REGION</th>
+                <th>REPORT</th>
                 <th>DATE UPLOADED</th>
                 <th>VALIDATOR</th>
                 <th>STATUS</th>
@@ -193,10 +226,19 @@ export default function MatrixTab({
             </thead>
             <tbody>
               {loading && (
-                <tr><td colSpan={6} className="om-muted">Loading…</td></tr>
+                <tr><td colSpan={7} className="om-muted">Loading…</td></tr>
               )}
               {!loading && visible.length === 0 && (
-                <tr><td colSpan={6} className="om-muted">No reports to show.</td></tr>
+                <tr>
+                  <td colSpan={7} className="om-muted">
+                    {reports.length === 0
+                      ? `No reports saved for ${year} ${quarter}.`
+                      : `No ${filter === "all" ? "" : STATUS_LABEL[filter as ReportStatus].toLowerCase() + " "}reports. ${reports.length} report${reports.length > 1 ? "s are" : " is"} in other statuses.`}{" "}
+                    {reports.length > 0 && filter !== "all" && (
+                      <button type="button" className="om-link" onClick={() => setFilter("all")}>Show all</button>
+                    )}
+                  </td>
+                </tr>
               )}
               {visible.map((r) => (
                 <tr
@@ -205,6 +247,7 @@ export default function MatrixTab({
                   onClick={() => select(r)}
                 >
                   <td>{regionName(r.region_code)}</td>
+                  <td title={r.file_name}>{r.report_type}</td>
                   <td>{fmtDate(r.uploaded_at)}</td>
                   <td>{r.validator_name ?? "—"}</td>
                   <td><span className={PILL[r.status]}>{STATUS_LABEL[r.status]}</span></td>

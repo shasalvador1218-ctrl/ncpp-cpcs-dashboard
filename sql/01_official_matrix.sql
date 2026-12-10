@@ -53,7 +53,8 @@ create table if not exists public.official_reports (
                     check (receipt_status in ('not_sent','sent','failed')),
   receipt_sent_at   timestamptz,
   receipt_error     text,
-  unique (region_code, report_type, year, quarter),
+  -- No unique (region, type, year, quarter): every upload is kept as its own row,
+  -- so several validators can upload for the same region and period.
   constraint returned_needs_comment
     check (status <> 'returned' or length(trim(coalesce(validator_comment, ''))) > 0)
 );

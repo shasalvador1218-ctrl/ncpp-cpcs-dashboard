@@ -40,7 +40,7 @@ function buildChecks(
   parsed: ParsedReport,
   sel: Selection,
   dup: OfficialReport | null,
-  existing: OfficialReport | null,
+  existing: OfficialReport[],
 ): Check[] {
   const unreadable = parsed.textLength === 0;
   const notFound = unreadable
@@ -79,12 +79,13 @@ function buildChecks(
       : { id: "dup", label: "No duplicate file found", state: "pass", detail: "" },
   ];
 
-  if (existing) {
+  if (existing.length > 0) {
+    const by = Array.from(new Set(existing.map((e) => e.validator_name ?? "unknown validator"))).join(", ");
     checks.push({
       id: "existing",
-      label: "A record for this period already exists",
+      label: `${existing.length} upload${existing.length > 1 ? "s" : ""} already in the matrix for this period`,
       state: "warn",
-      detail: `Current status: ${existing.status.replace("_", " ")}. Saving replaces it.`,
+      detail: `By ${by}. Saving adds this as a new entry; earlier uploads stay in the list.`,
     });
   }
   return checks;
@@ -109,10 +110,16 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
   const [saveAs, setSaveAs] = useState<ReportStatus>("uploaded");
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
+  const [override, setOverride] = useState(false);
 
   const thisYear = new Date().getFullYear();
   const years = [thisYear - 2, thisYear - 1, thisYear, thisYear + 1];
-  const blocked = checks.some((c) => c.state === "fail");
+  const failed = checks.filter((c) => c.state === "fail");
+  // A duplicate file can never be saved. A region/type/year/quarter mismatch can be
+  // saved if the validator confirms they checked the document (the reader can misread).
+  const dupFailed = failed.some((c) => c.id === "dup");
+  const mismatchFailed = failed.some((c) => c.id !== "dup");
+  const blocked = dupFailed || (mismatchFailed && !override);
 
   function reset() {
     setFile(null);
@@ -122,6 +129,7 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
     setReportDate("");
     setComment("");
     setSaveAs("uploaded");
+    setOverride(false);
     setError(null);
     setStep(1);
     if (fileInput.current) fileInput.current.value = "";
@@ -350,6 +358,30 @@ export default function UploadTab({ validator, defaultYear, defaultQuarter, onSa
                 </label>
               ))}
             </div>
+
+            {failed.length > 0 && (
+              <div className="om-blocked" role="alert">
+                <b>Save is blocked by {failed.length} failed check{failed.length > 1 ? "s" : ""}:</b>
+                <ul>
+                  {failed.map((c) => (
+                    <li key={c.id}>
+                      {c.label}. {c.detail}
+                    </li>
+                  ))}
+                </ul>
+                {dupFailed ? (
+                  <p>This exact file is already in the matrix. Choose a different file, or open the existing record in the Matrix tab.</p>
+                ) : (
+                  <label className="om-override">
+                    <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} />
+                    I checked the document myself and the selected region, type and period are correct. Save anyway.
+                  </label>
+                )}
+                <p>
+                  Or click BACK to change the region, report type, year or quarter.
+                </p>
+              </div>
+            )}
 
             <div className="om-actions om-end">
               <button type="button" className="om-btn-ghost" onClick={reset} disabled={step === 4}>

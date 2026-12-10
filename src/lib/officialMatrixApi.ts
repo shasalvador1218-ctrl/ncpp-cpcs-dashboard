@@ -122,12 +122,16 @@ export async function findDuplicateByHash(hash: string): Promise<OfficialReport 
   return (data as OfficialReport | null) ?? null;
 }
 
+/**
+ * Records already saved for this region, report type and period (by any validator).
+ * Several validators may upload for the same period; each upload is kept as its own row.
+ */
 export async function findExistingForPeriod(
   regionCode: string,
   reportType: string,
   year: number,
   quarter: Quarter,
-): Promise<OfficialReport | null> {
+): Promise<OfficialReport[]> {
   const { data, error } = await supabase
     .from("official_reports")
     .select("*")
@@ -135,9 +139,9 @@ export async function findExistingForPeriod(
     .eq("report_type", reportType)
     .eq("year", year)
     .eq("quarter", quarter)
-    .maybeSingle();
+    .order("uploaded_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return (data as OfficialReport | null) ?? null;
+  return (data ?? []) as OfficialReport[];
 }
 
 export interface SaveReportInput {
@@ -187,12 +191,25 @@ export async function saveReport(input: SaveReportInput): Promise<OfficialReport
     receipt_error: null,
   };
 
+  // Always INSERT a new row. Earlier uploads for the same region/period (including
+  // other validators' uploads) stay in the list. The exact same file is still
+  // blocked by the unique file_hash (checked before saving in the Upload tab).
   const { data, error } = await supabase
     .from("official_reports")
-    .upsert(row, { onConflict: "region_code,report_type,year,quarter" })
+    .insert(row)
     .select("*")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (/official_reports_file_hash_key/i.test(error.message)) {
+      throw new Error("This exact file is already in the matrix.");
+    }
+    if (/official_reports_region_code_report_type_year_quarter_key/i.test(error.message)) {
+      throw new Error(
+        "The database still allows only one report per region and period. Run sql/02_allow_multiple_uploads.sql in Supabase, then try again.",
+      );
+    }
+    throw new Error(error.message);
+  }
   return data as OfficialReport;
 }
 
