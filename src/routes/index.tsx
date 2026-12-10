@@ -8,6 +8,7 @@ import { RegionalAccessModal } from "@/components/regional-access-modal";
 import OfficialMatrixGate from "@/components/OfficialMatrixGate";
 
 import OfficialMatrixPortal from "@/components/OfficialMatrixPortal";
+import IntelligentReviewPortal from "@/components/intelligent-review/IntelligentReviewPortal";
 import { cn } from "@/lib/utils";
 
 const rows = [
@@ -33,7 +34,7 @@ const rows = [
     area: "Intelligent Data Review Tab",
     data: "AI previews, cross-references, draft summaries",
     caps: false,
-    cta: false,
+    cta: true,
   },
 ];
 
@@ -52,12 +53,15 @@ function Index() {
   const [active, setActive] = useState<number | null>(null);
   const [gatewayOpen, setGatewayOpen] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const handleRowClick = (rowId: string) => {
     if (rowId === "draft-upload") {
       setGatewayOpen(true);
     } else if (rowId === "official-matrix") {
       setMatrixOpen(true);
+    } else if (rowId === "data-review") {
+      setReviewOpen(true);
     }
   };
 
@@ -112,7 +116,11 @@ function Index() {
                     type="button"
                     aria-haspopup="dialog"
                     aria-expanded={
-                      r.id === "draft-upload" ? gatewayOpen : matrixOpen
+                      r.id === "draft-upload"
+                        ? gatewayOpen
+                        : r.id === "data-review"
+                          ? reviewOpen
+                          : matrixOpen
                     }
                     onClick={() => handleRowClick(r.id)}
                     className={cn(
@@ -183,6 +191,34 @@ function Index() {
                 onBack={() => setMatrixOpen(false)}
               >
                 {(validator) => <OfficialMatrixPortal validator={validator} />}
+              </OfficialMatrixGate>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Intelligent Data Review Modal (same validator sign-in, then Analytics + Executive Review) */}
+      {reviewOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 sm:p-8">
+          <div className="relative w-full max-w-7xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-800 bg-[#0B1320] shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setReviewOpen(false)}
+              className="absolute right-4 top-4 z-10 p-2 text-slate-400 hover:text-white rounded-lg bg-slate-900 border border-slate-700 transition-colors"
+              aria-label="Close Intelligent Data Review"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <div className="p-2 pt-16 sm:p-4 sm:pt-16">
+              <OfficialMatrixGate
+                requireFreshSignIn
+                onBack={() => setReviewOpen(false)}
+                tabLabel="Intelligent Data Review Tab"
+                title="Intelligent Data Review Access"
+                description="Sign in to view CSOP report analytics, executive review and Ask NCPP insights drawn from the validated regional reports."
+                areaName="the Intelligent Data Review"
+              >
+                {(validator) => <IntelligentReviewPortal validator={validator} />}
               </OfficialMatrixGate>
             </div>
           </div>

@@ -2,11 +2,11 @@
 // useRegionAnalytics.ts
 // Data layer for the Intelligent Data Review tabs (Analytics + Executive Review). CSOP only.
 //
-// Reads the tables that worker.py fills from Official Matrix uploads (see schema.sql):
-//   official_matrix_uploads   id, region_code, year, quarter, file_name, created_at
-//   idr_extractions           upload_id, review_status ('for_review'|'approved'|'returned'),
-//                             validator_name, validator_comment, reviewed_at, extracted_at,
-//                             checks (jsonb), focus_mentions (jsonb), error
+// Reads the Official Matrix table and the tables worker.py fills from it (see schema.sql):
+//   official_reports          id, region_code, report_type, year, quarter, file_name, uploaded_at,
+//                             status ('for_review'|'uploaded'|'returned'), validator_name,
+//                             validator_comment, reviewed_at   <- review status comes from here
+//   idr_extractions           upload_id (= official_reports.id), checks (jsonb), focus_mentions, error
 //   idr_programs              upload_id, name, province, focus, page
 //   idr_crime_outcomes        upload_id, office, metric, value_num, value_text, before_num, after_num, page
 //   idr_community_outcomes    upload_id, measure, value, needs_check
@@ -15,9 +15,9 @@
 // Optional national benchmark: a view that exposes totals only, e.g.
 //   create view idr_national_review_days as
 //     select year, quarter, percentile_cont(0.5) within group (order by
-//       extract(epoch from (e.reviewed_at - u.created_at))/86400)::int as median_days
-//     from idr_extractions e join official_matrix_uploads u on u.id = e.upload_id
-//     where e.reviewed_at is not null group by year, quarter;
+//       extract(epoch from (u.reviewed_at - u.uploaded_at))/86400)::int as median_days
+//     from official_reports u
+//     where u.report_type = 'CSOP' and u.reviewed_at is not null group by year, quarter;
 // If the view is missing, the national line is simply not drawn.
 
 import { useEffect, useMemo, useState } from "react";
@@ -26,7 +26,7 @@ export const REPORT_TYPE = "CSOP";
 export const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
 
 const TABLES = {
-  uploads: "official_matrix_uploads",
+  uploads: "official_reports",
   extractions: "idr_extractions",
   programs: "idr_programs",
   crime: "idr_crime_outcomes",
@@ -36,7 +36,7 @@ const TABLES = {
 
 // review_status in the database -> label shown in the UI
 export const STATUS_LABEL = {
-  approved: "Approved",
+  approved: "Uploaded", // matrix status "uploaded" = validated
   for_review: "For review",
   returned: "Returned",
   processing: "Processing",
@@ -69,7 +69,9 @@ const isCsop = (checks) => {
 async function fetchFromSupabase(supabase, regionCode, year) {
   const scope = (q) => q.eq("region_code", regionCode).eq("year", year);
   const [ups, exts, progs, crime, comm, bench] = await Promise.all([
-    scope(supabase.from(TABLES.uploads).select("id, region_code, year, quarter, file_name, created_at")),
+    scope(supabase.from(TABLES.uploads)
+      .select("id, region_code, report_type, year, quarter, file_name, uploaded_at, status, validator_name, validator_comment, reviewed_at")
+      .eq("report_type", REPORT_TYPE)),
     scope(supabase.from(TABLES.extractions).select("*")),
     scope(supabase.from(TABLES.programs).select("upload_id, name, province, focus, page")),
     scope(supabase.from(TABLES.crime).select("upload_id, office, metric, value_num, value_text, before_num, after_num, page")),
@@ -190,24 +192,29 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
     const documents = raw.uploads
       .map((u) => {
         const e = extBy[u.id];
-        const statusKey = !e ? "processing" : e.error ? "error" : e.review_status;
+        // Review status comes from the Official Matrix (official_reports.status) when present.
+        const matrixStatus = u.status ? (u.status === "uploaded" ? "approved" : u.status) : null;
+        const statusKey = matrixStatus || (!e ? "processing" : e.error ? "error" : e.review_status);
         const checks = e?.checks || [];
+        const submitted = u.uploaded_at || u.created_at;
+        const reviewed = u.status ? u.reviewed_at : e?.reviewed_at;
         return {
           id: u.id,
           region_code: u.region_code,
           year: u.year,
           quarter: normQuarter(u.quarter),
           file_name: u.file_name,
-          submitted_at: u.created_at,
-          validated_at: e?.reviewed_at ?? null,
-          validator_name: e?.validator_name ?? null,
-          validator_comment: e?.error ? `Could not read the file: ${e.error}` : e?.validator_comment ?? null,
+          submitted_at: submitted,
+          validated_at: reviewed ?? null,
+          validator_name: (u.status ? u.validator_name : e?.validator_name) ?? null,
+          validator_comment: (u.status ? u.validator_comment : e?.validator_comment) ?? null,
+          parseNote: !e ? "Not read by the parser yet" : e.error ? `Parser could not read the file: ${e.error}` : null,
           status: STATUS_LABEL[statusKey] || statusKey,
           statusKey,
           checks,
           checksPassed: checks.filter((c) => c.result === "PASS").length,
           checksTotal: checks.length,
-          turnaround: daysBetween(u.created_at, e?.reviewed_at),
+          turnaround: daysBetween(submitted, reviewed),
         };
       })
       .filter((d) => d.quarter && isCsop(d.checks))

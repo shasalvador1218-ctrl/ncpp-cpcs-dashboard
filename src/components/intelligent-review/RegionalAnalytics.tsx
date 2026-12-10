@@ -1,7 +1,7 @@
 // @ts-nocheck
 // RegionalAnalytics.tsx
 // "Analytics" tab for the Intelligent Data Review → Regional Portal. CSOP reports only.
-// Data: official_matrix_uploads + idr_* tables filled by worker.py (see useRegionAnalytics.js).
+// Data: official_reports (Official Matrix) + idr_* tables filled by worker.py (see useRegionAnalytics.js).
 // Usage:
 //   <RegionalAnalytics supabase={supabase} regionCode="R2" regionLabel="Region II"
 //                      onAskNcpp={() => openAskNcpp("analytics")} />
@@ -27,13 +27,13 @@ const C = {
   crit: "#dc3c3d",
 };
 export const STATUS = {
-  Approved: { color: C.good, icon: "✓" },
+  Uploaded: { color: C.good, icon: "✓" },
   "For review": { color: C.warn, icon: "◷" },
   Returned: { color: C.crit, icon: "↺" },
   Processing: { color: "#93a4b8", icon: "…" },
   "Parse error": { color: C.crit, icon: "!" },
 };
-const LEGEND_STATUSES = ["Approved", "For review", "Returned"];
+const LEGEND_STATUSES = ["Uploaded", "For review", "Returned"];
 
 const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString("en-PH"));
 const fmtDate = (d) =>
@@ -149,9 +149,10 @@ function QuarterCard({ q, selected, onSelect }) {
             </div>
           )}
           {d.validator_comment && <p className="ra-qcard__note">“{d.validator_comment}”</p>}
+          {d.parseNote && <p className="ra-qcard__note ra-qcard__warn">{d.parseNote}</p>}
         </>
       ) : (
-        <p className="ra-qcard__note">No CSOP report uploaded yet.</p>
+        <p className="ra-qcard__note">No CSOP report in the Official Matrix yet.</p>
       )}
     </button>
   );
@@ -189,7 +190,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
       <div className="ra-filters">
         <div className="ra-filters__title">
           <h2>{regionLabel} · CSOP report analytics</h2>
-          <p>From CSOP reports uploaded in the Official Matrix and read by the parser</p>
+          <p>From CSOP reports in the Official Matrix, read by the parser</p>
         </div>
         <div className="ra-filters__right">
           {onAskNcpp && (
@@ -225,9 +226,9 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
       {a && (
         <>
           <div className="ra-kpis">
-            <Kpi label="CSOP quarters approved" value={`${a.kpis.approved} of ${a.kpis.quartersInScope}`}
-              sub={quarter === "All" ? `Approved by a validator, ${year}` : `${quarter} ${year}`} />
-            <Kpi label="Approved on first submission" value={`${a.kpis.firstPass} of ${a.kpis.decidedQuarters}`}
+            <Kpi label="CSOP quarters validated" value={`${a.kpis.approved} of ${a.kpis.quartersInScope}`}
+              sub={quarter === "All" ? `Marked Uploaded in the Official Matrix, ${year}` : `${quarter} ${year}`} />
+            <Kpi label="Validated on first submission" value={`${a.kpis.firstPass} of ${a.kpis.decidedQuarters}`}
               sub="Decided quarters with no return" />
             <Kpi label="Median review time" value={a.kpis.medianTurnaround == null ? "—" : `${a.kpis.medianTurnaround} days`}
               sub="Upload → validator decision" />

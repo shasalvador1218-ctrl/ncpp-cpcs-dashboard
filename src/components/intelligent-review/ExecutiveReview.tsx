@@ -2,7 +2,7 @@
 // ExecutiveReview.tsx
 // "Executive Review" tab in the Intelligent Data Review portal. CSOP reports only.
 //
-// - Executives (role="executive") pick a region's approved CSOP report, read the
+// - Executives (role="executive") pick a region's validated (Uploaded) CSOP report, read the
 //   summary, parsed programs, crime and community outcomes, and post a decision with feedback.
 // - Regional users (role="regional") see the same thread read-mostly and can
 //   reply when an executive asks for clarification.
@@ -15,7 +15,7 @@
 //
 // Supabase table (adjust names to your schema):
 //   executive_feedback
-//     id, document_id uuid references official_matrix_uploads(id), region_code,
+//     id, document_id uuid references official_reports(id), region_code,
 //     author_name, author_role ('executive'|'regional'),
 //     decision ('Commended'|'Acknowledged'|'Needs clarification'|null for replies),
 //     comment, created_at

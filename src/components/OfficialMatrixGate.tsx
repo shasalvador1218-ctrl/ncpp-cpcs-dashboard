@@ -22,6 +22,14 @@ type Props = {
   showSignOut?: boolean;
   /** Hook for your access-log insert (runs right after a successful sign-in). */
   onSignedIn?: (email: string) => void | Promise<void>;
+  /** Tab name in the card header. Default: "Official Matrix Tab". */
+  tabLabel?: string;
+  /** Card heading. Default: "Official Matrix Access". */
+  title?: string;
+  /** Text under the heading. */
+  description?: string;
+  /** Short area name used in messages, e.g. "the Official Matrix". */
+  areaName?: string;
 };
 
 const UNLOCK_KEY = "ncpp_matrix_unlocked";
@@ -33,6 +41,10 @@ export default function OfficialMatrixGate({
   requireFreshSignIn = false,
   showSignOut = true,
   onSignedIn,
+  tabLabel = "Official Matrix Tab",
+  title = "Official Matrix Access",
+  description = "Sign in to view and manage the final, human-validated Community Service-Oriented Regional Report records.",
+  areaName = "the Official Matrix",
 }: Props) {
   const [checking, setChecking] = useState(true);
   const [authed, setAuthed] = useState(false);
@@ -65,7 +77,7 @@ export default function OfficialMatrixGate({
           setAuthed(true);
         } else {
           await supabase.auth.signOut();
-          setError("This account is not authorized for the Official Matrix.");
+          setError(`This account is not authorized for ${areaName}.`);
         }
       }
       setChecking(false);
@@ -125,7 +137,7 @@ export default function OfficialMatrixGate({
       await supabase.auth.signOut();
       setPassword("");
       setError(
-        "This account is not authorized for the Official Matrix. Contact the administrator.",
+        `This account is not authorized for ${areaName}. Contact the administrator.`,
       );
       return;
     }
@@ -184,7 +196,7 @@ export default function OfficialMatrixGate({
             <path d="M12 2.5 21.5 12 12 21.5 2.5 12z" />
           </svg>
           <span className="area">Dashboard Area</span>
-          <span className="tab">Official Matrix Tab</span>
+          <span className="tab">{tabLabel}</span>
         </div>
 
         <div className="ncpp-login-body">
@@ -195,11 +207,8 @@ export default function OfficialMatrixGate({
                 <path d="M8 11V7a4 4 0 0 1 8 0v4" />
               </svg>
             </div>
-            <h2>Official Matrix Access</h2>
-            <p>
-              Sign in to view and manage the final, human-validated Community
-              Service-Oriented Regional Report records.
-            </p>
+            <h2>{title}</h2>
+            <p>{description}</p>
           </div>
 
           <form onSubmit={handleSubmit} noValidate>
@@ -230,7 +239,7 @@ export default function OfficialMatrixGate({
             <div className="ncpp-login-field">
               <div className="label-row">
                 <label htmlFor="matrix-password">PASSWORD</label>
-                <a href={`mailto:${contactEmail}?subject=Official%20Matrix%20password%20reset`}>
+                <a href={`mailto:${contactEmail}?subject=${encodeURIComponent(`${tabLabel} password reset`)}`}>
                   Forgot password?
                 </a>
               </div>
