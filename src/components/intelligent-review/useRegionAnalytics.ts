@@ -428,7 +428,13 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
       byFocus,
       // "province" holds the city / province (or district, or Region-wide) the program is credited to
       byProvince: count(progs, "province")
-        .map((r) => ({ province: r.name, programs: r.programs }))
+        .map((r) => ({
+          province: r.name,
+          programs: r.programs,
+          // the programs credited to this city / province, for the modal
+          list: progs.filter((p) => (p.province || "Unspecified") === r.name).sort(
+            (x, y) => (x.quarter || "").localeCompare(y.quarter || "") || (x.name || "").localeCompare(y.name || "")),
+        }))
         .sort((x, y) => (x.province === "Region-wide") - (y.province === "Region-wide")),
       accomplishments: accs,
       indicatorSummary: summariseIndicators(accs, inScope.map((q) => q.quarter)),

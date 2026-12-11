@@ -236,32 +236,48 @@ function AccomplishmentsTable({ rows, showQuarter }) {
   );
 }
 
-function FocusProgramsModal({ row, period, onClose }) {
+// Program list modal, opened from "Programs by focus area" (kind="focus")
+// or "Programs by City/Province" (kind="place").
+function ProgramsModal({ kind, title, list = [], period, onClose }) {
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const list = row.list || [];
+  const byPlace = kind === "place";
+  const tags = (p) => (Array.isArray(p.focus_tags) && p.focus_tags.length ? p.focus_tags : [p.focus || "Unclassified"]);
+  const empty = byPlace
+    ? `No programs credited to ${title} in approved CSOP reports for this period.`
+    : title === "Unclassified"
+      ? "Every program in this period has a focus area."
+      : `No programs under ${title} in approved CSOP reports for this period.`;
   return (
     <div className="ra-modal__backdrop" onClick={onClose}>
-      <div className="ra-modal" role="dialog" aria-modal="true" aria-labelledby="ra-focus-title" onClick={(e) => e.stopPropagation()}>
+      <div className="ra-modal" role="dialog" aria-modal="true" aria-labelledby="ra-list-title" onClick={(e) => e.stopPropagation()}>
         <header className="ra-modal__head">
           <div>
-            <h3 id="ra-focus-title">{row.focus}</h3>
-            <p>{list.length} program{list.length === 1 ? "" : "s"} · {period}</p>
+            <h3 id="ra-list-title">{title}</h3>
+            <p>{list.length} program{list.length === 1 ? "" : "s"} · {period}{byPlace ? " · by city / province" : " · by focus area"}</p>
           </div>
           <button type="button" className="ra-modal__close" onClick={onClose} aria-label="Close">×</button>
         </header>
         {list.length ? (
           <div className="ra-table-wrap ra-modal__body">
             <table className="ra-table">
-              <thead><tr><th>#</th><th>Program</th><th>City / province</th><th>Implementing unit</th><th>Qtr</th><th className="ra-num">Page</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>#</th><th>Program</th>
+                  <th>{byPlace ? "Focus area" : "City / province"}</th>
+                  <th>Implementing unit</th><th>Qtr</th><th className="ra-num">Page</th>
+                </tr>
+              </thead>
               <tbody>{list.map((p, i) => (
                 <tr key={`${p.upload_id}-${i}`}>
                   <td className="ra-muted">{i + 1}</td>
                   <td><b>{p.name}</b></td>
-                  <td>{p.province || "—"}</td>
+                  <td>{byPlace
+                    ? tags(p).map((t) => <span key={t} className="ra-tag">{t}</span>)
+                    : p.province || "—"}</td>
                   <td className="ra-muted">{p.implementing_unit || "—"}</td>
                   <td>{p.quarter || "—"}</td>
                   <td className="ra-num">{p.page ?? "—"}</td>
@@ -270,11 +286,7 @@ function FocusProgramsModal({ row, period, onClose }) {
             </table>
           </div>
         ) : (
-          <div className="ra-empty">
-            {row.focus === "Unclassified"
-              ? "Every program in this period has a focus area."
-              : `No programs under ${row.focus} in approved CSOP reports for this period.`}
-          </div>
+          <div className="ra-empty">{empty}</div>
         )}
       </div>
     </div>
@@ -286,7 +298,10 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
   const [year, setYear] = useState(thisYear);
   const [quarter, setQuarter] = useState("All");
   const [tableView, setTableView] = useState(false);
-  const [focusOpen, setFocusOpen] = useState(null); // name of the focus area shown in the modal
+  // program list modal: { kind: "focus" | "place", key: focus area or city / province name }
+  const [listOpen, setListOpen] = useState(null);
+  const openFocus = (r) => setListOpen({ kind: "focus", key: r.focus });
+  const openPlace = (r) => setListOpen({ kind: "place", key: r.province });
 
   const { analytics: a, loading, error } = useRegionAnalytics({ supabase, regionCode, year, quarter });
   const shownQuarters = quarter === "All" ? QUARTERS : [quarter];
@@ -353,7 +368,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
           </Card>
 
           {tableView ? (
-            <TablesView a={a} onFocusSelect={(r) => setFocusOpen(r.focus)} />
+            <TablesView a={a} onFocusSelect={openFocus} onPlaceSelect={openPlace} />
           ) : (
             <div className="ra-grid">
               <Card title="Programs reported per quarter" subtitle="From the approved CSOP report of each quarter">
@@ -391,11 +406,11 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
 
               <Card title="Programs by focus area"
                 subtitle={`${quarter === "All" ? "All approved quarters" : `${quarter} ${year}`} · a program can count under more than one focus · click to see its programs`}>
-                <HBars rows={a.byFocus} labelKey="focus" onSelect={(r) => setFocusOpen(r.focus)} />
+                <HBars rows={a.byFocus} labelKey="focus" onSelect={openFocus} />
               </Card>
 
-              <Card title="Programs by City/Province" subtitle="LGU or area each program is credited to">
-                {a.byProvince.length ? <HBars rows={a.byProvince} labelKey="province" /> : <Empty />}
+              <Card title="Programs by City/Province" subtitle="LGU or area each program is credited to · click to see its programs">
+                {a.byProvince.length ? <HBars rows={a.byProvince} labelKey="province" onSelect={openPlace} /> : <Empty />}
               </Card>
 
               <Card title="Community outcomes"
@@ -484,10 +499,12 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
             </Card>
           </div>
 
-          {focusOpen && (() => {
-            const row = a.byFocus.find((r) => r.focus === focusOpen) || { focus: focusOpen, programs: 0, list: [] };
+          {listOpen && (() => {
+            const rows = listOpen.kind === "place" ? a.byProvince : a.byFocus;
+            const row = rows.find((r) => (listOpen.kind === "place" ? r.province : r.focus) === listOpen.key);
             return (
-              <FocusProgramsModal row={row} onClose={() => setFocusOpen(null)}
+              <ProgramsModal kind={listOpen.kind} title={listOpen.key} list={row?.list || []}
+                onClose={() => setListOpen(null)}
                 period={quarter === "All" ? `All approved quarters, ${year}` : `${quarter} ${year}`} />
             );
           })()}
@@ -497,7 +514,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
   );
 }
 
-function TablesView({ a, onFocusSelect }) {
+function TablesView({ a, onFocusSelect, onPlaceSelect }) {
   return (
     <div className="ra-grid">
       <Card title="Per quarter">
@@ -522,10 +539,16 @@ function TablesView({ a, onFocusSelect }) {
           ))}</tbody>
         </table>
       </Card>
-      <Card title="Programs by City/Province">
-        <table className="ra-table">
+      <Card title="Programs by City/Province" subtitle="Click a city or province to see its programs">
+        <table className="ra-table ra-table--click">
           <thead><tr><th>City / province</th><th className="ra-num">Programs</th></tr></thead>
-          <tbody>{a.byProvince.map((r) => (<tr key={r.province}><td>{r.province}</td><td className="ra-num">{r.programs}</td></tr>))}</tbody>
+          <tbody>{a.byProvince.map((r) => (
+            <tr key={r.province} onClick={() => onPlaceSelect(r)} tabIndex={0}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onPlaceSelect(r))}
+              aria-label={`Show ${r.programs} program(s) in ${r.province}`}>
+              <td><span className="ra-linklike">{r.province}</span></td><td className="ra-num">{r.programs}</td>
+            </tr>
+          ))}</tbody>
         </table>
       </Card>
       {a.indicatorSummary.length ? (
