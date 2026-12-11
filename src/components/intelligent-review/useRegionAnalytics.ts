@@ -63,6 +63,89 @@ export const STATUS_LABEL = {
   error: "Parse error",
 };
 
+// Short labels for the 11 standard CSOP performance indicators (same as PI_LABELS in accomplishments.py)
+export const PI_LABELS = {
+  1: "Active CSOP projects",
+  2: "Functional CSOP triumvirate",
+  3: "Regular triumvirate meetings",
+  4: "CSOP integrated in POPS plan",
+  5: "Local issuances supporting CSOP",
+  6: "LGU budget / resources for CSOP",
+  7: "Community consultations and dialogues",
+  8: "Crime prevention programs and campaigns",
+  9: "Stakeholder participation",
+  10: "Joint LGU–PNP–community initiatives",
+  11: "Other noteworthy accomplishments",
+};
+
+// "clean-up, repainting, and beautification activities" -> "activities"; "seminar" -> "seminars"
+const SINGULAR_TO_PLURAL = { activity: "activities", beneficiary: "beneficiaries", assembly: "assemblies" };
+function figureUnit(label) {
+  const w = String(label || "").toLowerCase().trim().split(/\s+/).pop() || "";
+  if (SINGULAR_TO_PLURAL[w]) return SINGULAR_TO_PLURAL[w];
+  return /(s|personnel|families)$/.test(w) ? w : `${w}s`;
+}
+
+// Units that count things that exist (the same 4 stations every quarter), not things done in the quarter:
+// across quarters they take the highest quarter's value instead of the sum.
+const COVERAGE_UNITS = new Set(["stations", "barangays", "schools", "groups", "organizations", "partners",
+  "members", "personnel", "volunteers"]);
+
+// One row per performance indicator across the approved quarters in scope.
+// Figures are added only within the same unit. Running totals ("as of the 3rd quarter, a total of 113 ...")
+// count once: the latest quarter's figure for that program, not the sum of every quarter.
+function summariseIndicators(accs, quartersInScope) {
+  if (!accs.length) return [];
+  const byPi = {};
+  accs.forEach((a) => (byPi[a.pi_no] ??= []).push(a));
+  return Object.keys(PI_LABELS).map(Number).map((pi) => {
+    const rows = byPi[pi] || [];
+    const entriesByQuarter = Object.fromEntries(quartersInScope.map((q) => [q, rows.filter((r) => r.quarter === q).length]));
+    const areas = [...new Set(rows.map((r) => r.location).filter(Boolean))]
+      .sort((x, y) => (x === "Region-wide") - (y === "Region-wide") || x.localeCompare(y));
+
+    const sums = {};                // unit -> total of per-quarter figures
+    const coverage = {};            // unit -> { quarter -> value } (counts of things that exist)
+    const running = {};             // unit|program -> { quarter, value } (keep the latest quarter)
+    rows.forEach((r) => {
+      const cumulative = /\bas of\b/i.test(r.accomplishment || "");
+      const seen = new Set();       // one figure per unit per entry
+      (r.figures || []).forEach((f) => {
+        const unit = figureUnit(f.label);
+        if (seen.has(unit)) return;
+        seen.add(unit);
+        if (COVERAGE_UNITS.has(unit)) {
+          const byQ = (coverage[unit] ??= {});
+          byQ[r.quarter || ""] = (byQ[r.quarter || ""] || 0) + Number(f.value || 0);
+        } else if (cumulative) {
+          const k = `${unit}|${(r.program_name || "").toLowerCase()}`;
+          if (!running[k] || (r.quarter || "") > running[k].quarter) running[k] = { unit, quarter: r.quarter || "", value: f.value };
+        } else {
+          sums[unit] = (sums[unit] || 0) + Number(f.value || 0);
+        }
+      });
+    });
+    Object.values(running).forEach(({ unit, value }) => (sums[unit] = (sums[unit] || 0) + Number(value || 0)));
+    Object.entries(coverage).forEach(([unit, byQ]) => (sums[unit] = (sums[unit] || 0) + Math.max(...Object.values(byQ))));
+    const figures = Object.entries(sums).sort((x, y) => y[1] - x[1]).map(([unit, total]) => ({ unit, total }));
+
+    const latestQ = rows.reduce((m, r) => (r.quarter > m ? r.quarter : m), "");
+    const latestStatus = [...new Set(rows.filter((r) => r.quarter === latestQ).map((r) => r.status).filter(Boolean))];
+    return {
+      pi_no: pi,
+      pi_label: rows[0]?.pi_label || PI_LABELS[pi],
+      entries: rows.length,
+      entriesByQuarter,
+      areas,
+      figures,
+      hasRunningTotal: Object.keys(running).length > 0,
+      latestStatus,
+      latestQuarter: latestQ || null,
+      reported: rows.length > 0,
+    };
+  });
+}
+
 // Normalise "Q2-2026", "q2", "2" -> "Q2" (same rule as extract.normalize_quarter)
 export function normQuarter(q) {
   const m = String(q ?? "").match(/[1-4]/);
@@ -348,6 +431,7 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
         .map((r) => ({ province: r.name, programs: r.programs }))
         .sort((x, y) => (x.province === "Region-wide") - (y.province === "Region-wide")),
       accomplishments: accs,
+      indicatorSummary: summariseIndicators(accs, inScope.map((q) => q.quarter)),
       crime: [...crime].sort((a, b) => (a.quarter < b.quarter ? 1 : -1)),
       community: Object.values(measures).sort((a, b) => b.total - a.total),
       recent: docs,

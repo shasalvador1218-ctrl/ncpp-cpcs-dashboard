@@ -274,3 +274,9 @@
 .ra-pi { display: inline-block; font-size: 11px; font-weight: 700; color: var(--ra-accent); background: rgba(95, 211, 198, .12); border-radius: 999px; padding: 1px 7px; margin-bottom: 3px; }
 .ra-acc__more summary { cursor: pointer; color: var(--ra-accent); font-size: 12px; margin-top: 4px; }
 .ra-acc__more p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; max-width: 640px; }
+
+/* Table view: community outcomes rolled up per performance indicator */
+.ra-pisum td:nth-child(1) { min-width: 190px; color: var(--ra-ink-2); }
+.ra-pisum td, .ra-pisum td:nth-child(2), .ra-pisum td:nth-child(3) { white-space: normal; }
+.ra-pisum .ra-pill { margin: 0 4px 4px 0; }
+.ra-pisum tr.is-blank td { opacity: .7; }

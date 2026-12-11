@@ -518,12 +518,50 @@ function TablesView({ a }) {
           <tbody>{a.byProvince.map((r) => (<tr key={r.province}><td>{r.province}</td><td className="ra-num">{r.programs}</td></tr>))}</tbody>
         </table>
       </Card>
-      <Card title="Community outcomes (total of approved quarters)">
-        <table className="ra-table">
-          <thead><tr><th>Measure</th><th className="ra-num">Total</th></tr></thead>
-          <tbody>{a.community.map((m) => (<tr key={m.measure}><td>{m.measure}</td><td className="ra-num">{fmt(m.total)}</td></tr>))}</tbody>
-        </table>
-      </Card>
+      {a.indicatorSummary.length ? (
+        <Card title="Community outcomes (total of approved quarters)" className="ra-card--full"
+          subtitle="One row per performance indicator · figures are added only within the same unit · running totals (“as of …”) and counts of stations, barangays or groups use the latest / highest quarter, not the sum">
+          <div className="ra-table-wrap">
+            <table className="ra-table ra-pisum">
+              <thead>
+                <tr>
+                  <th>Performance indicator</th>
+                  {Object.keys(a.indicatorSummary[0].entriesByQuarter).map((q) => <th key={q} className="ra-num">{q}</th>)}
+                  <th>Cities / areas covered</th><th>Reported figures (total)</th><th>Latest status</th>
+                </tr>
+              </thead>
+              <tbody>{a.indicatorSummary.map((r) => (
+                <tr key={r.pi_no} className={r.reported ? "" : "is-blank"}>
+                  <td><span className="ra-pi">PI {r.pi_no}</span><div>{r.pi_label}</div></td>
+                  {Object.entries(r.entriesByQuarter).map(([q, n]) => (
+                    <td key={q} className="ra-num">{n ? n : <span className="ra-muted">—</span>}</td>
+                  ))}
+                  <td>{r.areas.length ? r.areas.join(", ") : <span className="ra-muted">—</span>}</td>
+                  <td>{r.figures.length
+                    ? r.figures.map((f) => <div key={f.unit}><b>{fmt(f.total)}</b> {f.unit}</div>)
+                    : <span className="ra-muted">—</span>}</td>
+                  <td>{r.reported
+                    ? r.latestStatus.map((st) => (
+                        <span key={st} className="ra-pill" style={{ "--pill": ACC_STATUS(st) }}><em className="ra-pill__txt">{st}</em></span>
+                      ))
+                    : <span className="ra-pill ra-pill--none"><em className="ra-pill__txt">Not reported</em></span>}
+                    {r.reported && r.latestQuarter && <div className="ra-muted">{r.latestQuarter}</div>}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="ra-foot">“—” means nothing was reported for that indicator or quarter. Missing figures are never filled with 0.</p>
+        </Card>
+      ) : (
+        <Card title="Community outcomes (total of approved quarters)">
+          <table className="ra-table">
+            <thead><tr><th>Measure</th><th className="ra-num">Total</th></tr></thead>
+            <tbody>{a.community.map((m) => (<tr key={m.measure}><td>{m.measure}</td><td className="ra-num">{fmt(m.total)}</td></tr>))}</tbody>
+          </table>
+          {!a.community.length && <Empty />}
+        </Card>
+      )}
     </div>
   );
 }
