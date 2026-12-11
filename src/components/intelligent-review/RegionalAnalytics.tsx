@@ -7,7 +7,7 @@
 //                      onAskNcpp={() => openAskNcpp("analytics")} />
 // Omit `supabase` to run on built-in sample data.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, LabelList, Line, LineChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -158,21 +158,122 @@ function QuarterCard({ q, selected, onSelect }) {
   );
 }
 
-function HBars({ rows, labelKey, valueKey = "programs", suffix = "prog." }) {
+function HBars({ rows, labelKey, valueKey = "programs", suffix = "prog.", onSelect }) {
   const max = Math.max(...rows.map((r) => r[valueKey]), 1);
   return (
-    <ul className="ra-hbars">
-      {rows.map((r) => (
-        <li key={r[labelKey]}>
-          <span className="ra-hbars__label">{r[labelKey]}</span>
-          <span className="ra-hbars__track">
-            <span className="ra-hbars__bar" style={{ width: `${(r[valueKey] / max) * 100}%` }} />
-          </span>
-          <span className="ra-hbars__val">{fmt(r[valueKey])}</span>
-          <span className="ra-muted ra-hbars__meta">{suffix}</span>
-        </li>
-      ))}
+    <ul className={`ra-hbars ${onSelect ? "ra-hbars--click" : ""}`}>
+      {rows.map((r) => {
+        const inner = (
+          <>
+            <span className="ra-hbars__label">{r[labelKey]}</span>
+            <span className="ra-hbars__track">
+              <span className={`ra-hbars__bar ${r[valueKey] ? "" : "is-zero"}`} style={{ width: `${(r[valueKey] / max) * 100}%` }} />
+            </span>
+            <span className="ra-hbars__val">{fmt(r[valueKey])}</span>
+            <span className="ra-muted ra-hbars__meta">{suffix}</span>
+          </>
+        );
+        return (
+          <li key={r[labelKey]}>
+            {onSelect ? (
+              <button type="button" className="ra-hbars__row" onClick={() => onSelect(r)}
+                aria-label={`Show ${r[valueKey]} program(s) under ${r[labelKey]}`}>
+                {inner}
+              </button>
+            ) : inner}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+const ACC_STATUS = (s) => {
+  const k = (s || "").toLowerCase();
+  if (/complet|sustain|implement/.test(k)) return C.good;
+  if (/ongoing|on-going|progress|partial/.test(k)) return C.warn;
+  if (/delay|not started|terminat/.test(k)) return C.crit;
+  return "#93a4b8";
+};
+
+function AccomplishmentsTable({ rows, showQuarter }) {
+  return (
+    <div className="ra-table-wrap">
+      <table className="ra-table ra-acc">
+        <thead>
+          <tr>
+            <th>Performance indicator</th><th>Accomplishment</th><th>City / area</th>
+            <th>Key figure</th><th>Status</th>{showQuarter && <th>Qtr</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.upload_id}-${r.pi_no}-${r.item_no}`}>
+              <td><span className="ra-pi">PI {r.pi_no}</span><div>{r.pi_label}</div></td>
+              <td>
+                <b>{r.program_name}</b>
+                {r.implementing_unit && <div className="ra-muted">{r.implementing_unit}</div>}
+                {r.accomplishment && r.accomplishment !== r.program_name && (
+                  <details className="ra-acc__more">
+                    <summary>Details</summary>
+                    <p>{r.accomplishment}</p>
+                    {r.means_of_verification && <p className="ra-muted">Means of verification: {r.means_of_verification}</p>}
+                    {r.issues && !/^none/i.test(r.issues) && <p className="ra-muted">Issues: {r.issues}</p>}
+                  </details>
+                )}
+              </td>
+              <td className={r.location === "Region-wide" ? "ra-muted" : ""}>{r.location || "—"}</td>
+              <td>{r.key_figure || <span className="ra-muted">—</span>}</td>
+              <td>{r.status ? (
+                <span className="ra-pill" style={{ "--pill": ACC_STATUS(r.status) }}><em className="ra-pill__txt">{r.status}</em></span>
+              ) : "—"}</td>
+              {showQuarter && <td>{r.quarter}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function FocusProgramsModal({ row, period, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const list = row.list || [];
+  return (
+    <div className="ra-modal__backdrop" onClick={onClose}>
+      <div className="ra-modal" role="dialog" aria-modal="true" aria-labelledby="ra-focus-title" onClick={(e) => e.stopPropagation()}>
+        <header className="ra-modal__head">
+          <div>
+            <h3 id="ra-focus-title">{row.focus}</h3>
+            <p>{list.length} program{list.length === 1 ? "" : "s"} · {period}</p>
+          </div>
+          <button type="button" className="ra-modal__close" onClick={onClose} aria-label="Close">×</button>
+        </header>
+        {list.length ? (
+          <div className="ra-table-wrap ra-modal__body">
+            <table className="ra-table">
+              <thead><tr><th>#</th><th>Program</th><th>City / province</th><th>Implementing unit</th><th>Qtr</th><th className="ra-num">Page</th></tr></thead>
+              <tbody>{list.map((p, i) => (
+                <tr key={`${p.upload_id}-${i}`}>
+                  <td className="ra-muted">{i + 1}</td>
+                  <td><b>{p.name}</b></td>
+                  <td>{p.province || "—"}</td>
+                  <td className="ra-muted">{p.implementing_unit || "—"}</td>
+                  <td>{p.quarter || "—"}</td>
+                  <td className="ra-num">{p.page ?? "—"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="ra-empty">No programs under {row.focus} in approved CSOP reports for this period.</div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -181,6 +282,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
   const [year, setYear] = useState(thisYear);
   const [quarter, setQuarter] = useState("All");
   const [tableView, setTableView] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(null); // name of the focus area shown in the modal
 
   const { analytics: a, loading, error } = useRegionAnalytics({ supabase, regionCode, year, quarter });
   const shownQuarters = quarter === "All" ? QUARTERS : [quarter];
@@ -283,16 +385,23 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
                 </ResponsiveContainer>
               </Card>
 
-              <Card title="Programs by focus area" subtitle={quarter === "All" ? "All approved quarters" : `${quarter} ${year}`}>
-                {a.byFocus.length ? <HBars rows={a.byFocus} labelKey="focus" /> : <Empty />}
+              <Card title="Programs by focus area"
+                subtitle={`${quarter === "All" ? "All approved quarters" : `${quarter} ${year}`} · a program can count under more than one focus · click to see its programs`}>
+                <HBars rows={a.byFocus} labelKey="focus" onSelect={(r) => setFocusOpen(r.focus)} />
               </Card>
 
-              <Card title="Programs by province" subtitle="Where approved programs were implemented">
+              <Card title="Programs by City/Province" subtitle="LGU or area each program is credited to">
                 {a.byProvince.length ? <HBars rows={a.byProvince} labelKey="province" /> : <Empty />}
               </Card>
 
-              <Card title="Community outcomes" subtitle="Counts the parser read from approved reports">
-                {a.community.length ? (
+              <Card title="Community outcomes"
+                subtitle={a.accomplishments.length
+                  ? "By performance indicator, from the Actual Accomplishment column of approved reports"
+                  : "Counts the parser read from approved reports"}
+                className={a.accomplishments.length ? "ra-card--full" : ""}>
+                {a.accomplishments.length ? (
+                  <AccomplishmentsTable rows={a.accomplishments} showQuarter={quarter === "All"} />
+                ) : a.community.length ? (
                   <div className="ra-table-wrap">
                     <table className="ra-table">
                       <thead><tr><th>Measure</th>{shownQuarters.map((q) => <th key={q} className="ra-num">{q}</th>)}</tr></thead>
@@ -305,7 +414,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
                     </table>
                   </div>
                 ) : <Empty />}
-                <p className="ra-foot">“—” means the measure was not found in that report. Missing figures are never filled with 0.</p>
+                <p className="ra-foot">“—” means the report gives no figure for that entry. Missing figures are never filled with 0.</p>
               </Card>
 
               <Card title="Reported crime outcomes" subtitle="By police station, as stated in approved reports">
@@ -370,6 +479,14 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
               )}
             </Card>
           </div>
+
+          {focusOpen && (() => {
+            const row = a.byFocus.find((r) => r.focus === focusOpen) || { focus: focusOpen, programs: 0, list: [] };
+            return (
+              <FocusProgramsModal row={row} onClose={() => setFocusOpen(null)}
+                period={quarter === "All" ? `All approved quarters, ${year}` : `${quarter} ${year}`} />
+            );
+          })()}
         </>
       )}
     </div>
@@ -395,9 +512,9 @@ function TablesView({ a }) {
           <tbody>{a.byFocus.map((r) => (<tr key={r.focus}><td>{r.focus}</td><td className="ra-num">{r.programs}</td></tr>))}</tbody>
         </table>
       </Card>
-      <Card title="Programs by province">
+      <Card title="Programs by City/Province">
         <table className="ra-table">
-          <thead><tr><th>Province</th><th className="ra-num">Programs</th></tr></thead>
+          <thead><tr><th>City / province</th><th className="ra-num">Programs</th></tr></thead>
           <tbody>{a.byProvince.map((r) => (<tr key={r.province}><td>{r.province}</td><td className="ra-num">{r.programs}</td></tr>))}</tbody>
         </table>
       </Card>

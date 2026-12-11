@@ -10,6 +10,8 @@
 //   idr_programs              upload_id, name, province, focus, page
 //   idr_crime_outcomes        upload_id, office, metric, value_num, value_text, before_num, after_num, page
 //   idr_community_outcomes    upload_id, measure, value, needs_check
+//   idr_accomplishments       upload_id, pi_no, pi_label, item_no, program_name, implementing_unit,
+//                             location, lgu, key_figure, status, focus_tags, ...  (Section II entries)
 // RLS (idr_can_read) already limits a regional user to their own region_code.
 //
 // Optional national benchmark: a view that exposes totals only, e.g.
@@ -25,12 +27,30 @@ import { useEffect, useMemo, useState } from "react";
 export const REPORT_TYPE = "CSOP";
 export const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
 
+// Focus areas the parser tags programs with (same labels as FOCUS_KEYWORDS in extract.py).
+// Always shown in "Programs by focus area", even when a focus has 0 programs.
+export const FOCUS_AREAS = ["IEC", "Youth", "Anti-drug", "Women/Children", "Barangay"];
+export const UNCLASSIFIED = "Unclassified";
+
+// Map a stored focus value onto one of FOCUS_AREAS (tolerates case/spacing differences).
+export function normFocus(f) {
+  const k = String(f ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!k || k === "unclassified" || k === "unspecified") return UNCLASSIFIED;
+  if (k === "iec") return "IEC";
+  if (k === "youth") return "Youth";
+  if (k === "antidrug" || k === "antidrugs") return "Anti-drug";
+  if (k === "womenchildren" || k === "womenandchildren") return "Women/Children";
+  if (k === "barangay") return "Barangay";
+  return String(f).trim(); // unknown label from the parser: keep it as its own row
+}
+
 const TABLES = {
   uploads: "official_reports",
   extractions: "idr_extractions",
   programs: "idr_programs",
   crime: "idr_crime_outcomes",
   community: "idr_community_outcomes",
+  accomplishments: "idr_accomplishments",
   benchmark: "idr_national_review_days",
 };
 
@@ -68,15 +88,16 @@ const isCsop = (checks) => {
 
 async function fetchFromSupabase(supabase, regionCode, year) {
   const scope = (q) => q.eq("region_code", regionCode).eq("year", year);
-  const [ups, exts, progs, crime, comm, bench] = await Promise.all([
+  const [ups, exts, progs, crime, comm, bench, accs] = await Promise.all([
     scope(supabase.from(TABLES.uploads)
       .select("id, region_code, report_type, year, quarter, file_name, uploaded_at, status, validator_name, validator_comment, reviewed_at")
       .eq("report_type", REPORT_TYPE)),
     scope(supabase.from(TABLES.extractions).select("*")),
-    scope(supabase.from(TABLES.programs).select("upload_id, name, province, focus, page")),
+    scope(supabase.from(TABLES.programs).select("*")),
     scope(supabase.from(TABLES.crime).select("upload_id, office, metric, value_num, value_text, before_num, after_num, page")),
     scope(supabase.from(TABLES.community).select("upload_id, measure, value, needs_check")),
     supabase.from(TABLES.benchmark).select("*").eq("year", year),
+    scope(supabase.from(TABLES.accomplishments).select("*")),
   ]);
   for (const r of [ups, exts, progs, crime, comm]) if (r.error) throw r.error;
   return {
@@ -86,6 +107,8 @@ async function fetchFromSupabase(supabase, regionCode, year) {
     crime: crime.data ?? [],
     community: comm.data ?? [],
     benchmark: bench.error ? [] : bench.data ?? [],
+    // table is optional until migration_accomplishments.sql has been run
+    accomplishments: accs.error ? [] : accs.data ?? [],
   };
 }
 
@@ -162,7 +185,19 @@ function mockData(regionCode, year) {
     M("u4", "Joint initiatives", 27),
   ];
   const benchmark = QUARTERS.map((q, i) => ({ year, quarter: q, median_days: [8, 7, 7, 6][i] }));
-  return { uploads, extractions, programs, crime, community, benchmark };
+  // Section II entries for Q3, shaped like accomplishments.py output
+  const A = (pi_no, pi_label, item_no, program_name, implementing_unit, location, key_figure, status, focus_tags) =>
+    ({ upload_id: "u4", pi_no, pi_label, item_no, program_name, implementing_unit, location, key_figure, status,
+       focus_tags, accomplishment: `${program_name}. ${implementing_unit || ""}`.trim(), page_start: 1 });
+  const accomplishments = [
+    A(1, "Active CSOP projects", 1, "Project KALSADA (KALigtasan Sa Daan)", "Tuguegarao CPS", "Cagayan", "48 road-safety lectures", "Sustained", ["IEC"]),
+    A(1, "Active CSOP projects", 2, "Project KINANG", "Bayombong MPS", "Nueva Vizcaya", "1,250 students", "Sustained", ["Youth"]),
+    A(2, "Functional CSOP triumvirate", 1, "Triumvirate meetings with LGU and barangays", "Ilagan CPS", "Isabela", null, "Sustained", ["Barangay"]),
+    A(5, "Local issuances supporting CSOP", 1, "Municipal ordinance on curfew for minors", "Quirino PPO", "Quirino", "1 ordinance", "Completed", ["Women/Children", "Youth"]),
+    A(10, "Joint LGU–PNP–community initiatives", 1, "Project BIDA Barangay", "Basco MPS", "Batanes", "12 barangays", "Ongoing", ["Anti-drug", "Barangay"]),
+  ];
+  programs.forEach((p) => (p.focus_tags = [p.focus]));
+  return { uploads, extractions, programs, crime, community, benchmark, accomplishments };
 }
 
 /* ----------------------------------------------------------------- hook */
@@ -228,7 +263,7 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
 
   const analytics = useMemo(() => {
     if (!data) return null;
-    const { documents, programs: progsAll, crime: crimeAll, community: commAll } = data;
+    const { documents, programs: progsAll, crime: crimeAll, community: commAll, accomplishments: accAll = [] } = data;
     const inQ = (q) => quarter === "All" || q === quarter;
 
     const quarters = QUARTERS.map((q) => {
@@ -251,6 +286,10 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
     const progs = progsAll.filter((p) => approvedIds.has(p.upload_id)).map((p) => ({ ...p, quarter: qOf[p.upload_id] }));
     const crime = crimeAll.filter((c) => approvedIds.has(c.upload_id)).map((c) => ({ ...c, quarter: qOf[c.upload_id] }));
     const comm = commAll.filter((c) => approvedIds.has(c.upload_id)).map((c) => ({ ...c, quarter: qOf[c.upload_id] }));
+    const accs = accAll
+      .filter((a) => approvedIds.has(a.upload_id))
+      .map((a) => ({ ...a, quarter: qOf[a.upload_id] }))
+      .sort((x, y) => (x.quarter || "").localeCompare(y.quarter || "") || x.pi_no - y.pi_no || x.item_no - y.item_no);
     const docs = documents.filter((d) => inQ(d.quarter));
     const inScope = quarters.filter((q) => inQ(q.quarter));
 
@@ -259,6 +298,22 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
       rows.forEach((r) => (m[r[key] || "Unspecified"] = (m[r[key] || "Unspecified"] || 0) + 1));
       return Object.entries(m).map(([name, n]) => ({ name, programs: n })).sort((a, b) => b.programs - a.programs);
     };
+
+    // focus areas: every known focus (0 included), then any other label, Unclassified last.
+    // A program counts under each focus area it is tagged with (focus_tags), so the bars can
+    // add up to more than the number of programs. Each row carries its programs for the modal.
+    const focusMap = Object.fromEntries(FOCUS_AREAS.map((f) => [f, []]));
+    progs.forEach((p) => {
+      const tags = Array.isArray(p.focus_tags) && p.focus_tags.length ? p.focus_tags : [p.focus];
+      [...new Set(tags.map(normFocus))].forEach((f) => (focusMap[f] ??= []).push(p));
+    });
+    const byProgName = (x, y) => (x.quarter || "").localeCompare(y.quarter || "") || (x.name || "").localeCompare(y.name || "");
+    const focusRow = (f) => ({ focus: f, programs: focusMap[f].length, list: [...focusMap[f]].sort(byProgName) });
+    const others = Object.keys(focusMap).filter((f) => !FOCUS_AREAS.includes(f) && f !== UNCLASSIFIED);
+    const byFocus = [
+      ...[...FOCUS_AREAS, ...others].map(focusRow).sort((x, y) => y.programs - x.programs),
+      ...(focusMap[UNCLASSIFIED] ? [focusRow(UNCLASSIFIED)] : []),
+    ];
 
     // community measures: one row per measure, value per quarter
     const measures = {};
@@ -287,8 +342,12 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
         national: data.benchmark.find((b) => normQuarter(b.quarter) === q)?.median_days ?? null,
       })),
       hasBenchmark: data.benchmark.length > 0,
-      byFocus: count(progs, "focus").map((r) => ({ focus: r.name, programs: r.programs })),
-      byProvince: count(progs, "province").map((r) => ({ province: r.name, programs: r.programs })),
+      byFocus,
+      // "province" holds the city / province (or district, or Region-wide) the program is credited to
+      byProvince: count(progs, "province")
+        .map((r) => ({ province: r.name, programs: r.programs }))
+        .sort((x, y) => (x.province === "Region-wide") - (y.province === "Region-wide")),
+      accomplishments: accs,
       crime: [...crime].sort((a, b) => (a.quarter < b.quarter ? 1 : -1)),
       community: Object.values(measures).sort((a, b) => b.total - a.total),
       recent: docs,

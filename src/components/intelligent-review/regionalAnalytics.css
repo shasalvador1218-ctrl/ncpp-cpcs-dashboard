@@ -238,3 +238,39 @@
 .ir-ask__input button:disabled { opacity: .45; }
 
 .ra-qcard__warn { color: #fbb315; }
+
+/* Clickable horizontal bars (Programs by focus area) */
+.ra-hbars--click { gap: 4px; }
+.ra-hbars--click li { display: block; }
+.ra-hbars__row { display: grid; grid-template-columns: 120px 1fr 64px 56px; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; margin: 0 -8px; background: none; border: 0; border-radius: 8px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ra-hbars__row:hover { background: var(--ra-surface-2); }
+.ra-hbars__row:hover .ra-hbars__label { color: var(--ra-accent); text-decoration: underline; text-underline-offset: 3px; }
+.ra-hbars__row:focus-visible { outline: 2px solid var(--ra-accent); outline-offset: 1px; }
+.ra-hbars__bar.is-zero { min-width: 0; }
+.ra-hbars--click .ra-hbars__track { background: var(--ra-surface-2); border-radius: 0 4px 4px 0; }
+
+/* Focus-area program list modal */
+.ra-modal__backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(3, 10, 18, .72); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.ra-modal { width: min(760px, 100%); max-height: 85vh; display: flex; flex-direction: column; background: var(--ra-surface); border: 1px solid var(--ra-line); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.5); color: var(--ra-ink); }
+.ra-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 18px 12px; border-bottom: 1px solid var(--ra-line); }
+.ra-modal__head h3 { margin: 0; font-size: 17px; }
+.ra-modal__head p { margin: 3px 0 0; color: var(--ra-ink-2); font-size: 12px; }
+.ra-modal__close { width: 32px; height: 32px; flex: none; border-radius: 8px; border: 1px solid var(--ra-line); background: transparent; color: var(--ra-ink-2); font-size: 20px; line-height: 1; cursor: pointer; }
+.ra-modal__close:hover { color: var(--ra-ink); border-color: var(--ra-accent); }
+.ra-modal__body { overflow: auto; padding: 4px 18px 18px; }
+.ra-modal > .ra-empty { margin: 18px; }
+
+.ra-modal .ra-table td:nth-child(2) { white-space: normal; min-width: 220px; }
+@media (max-width: 560px) {
+  .ra-hbars__row { grid-template-columns: 90px 1fr 56px; }
+}
+
+/* Community outcomes by performance indicator (Section II accomplishments) */
+.ra-card--full { grid-column: 1 / -1; }
+.ra-acc td { font-size: 13px; }
+.ra-acc td:nth-child(1) { min-width: 170px; color: var(--ra-ink-2); }
+.ra-acc td:nth-child(2) { white-space: normal; min-width: 280px; }
+.ra-acc td:nth-child(3), .ra-acc td:nth-child(4) { white-space: normal; min-width: 120px; }
+.ra-pi { display: inline-block; font-size: 11px; font-weight: 700; color: var(--ra-accent); background: rgba(95, 211, 198, .12); border-radius: 999px; padding: 1px 7px; margin-bottom: 3px; }
+.ra-acc__more summary { cursor: pointer; color: var(--ra-accent); font-size: 12px; margin-top: 4px; }
+.ra-acc__more p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; max-width: 640px; }
