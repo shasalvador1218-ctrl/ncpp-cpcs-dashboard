@@ -280,3 +280,9 @@
 .ra-pisum td, .ra-pisum td:nth-child(2), .ra-pisum td:nth-child(3) { white-space: normal; }
 .ra-pisum .ra-pill { margin: 0 4px 4px 0; }
 .ra-pisum tr.is-blank td { opacity: .7; }
+
+/* Clickable rows in Table view (Programs by focus area) */
+.ra-table--click tbody tr { cursor: pointer; }
+.ra-table--click tbody tr:hover td { background: var(--ra-surface-2); }
+.ra-table--click tbody tr:hover .ra-linklike { color: var(--ra-accent); text-decoration: underline; text-underline-offset: 3px; }
+.ra-table--click tbody tr:focus-visible { outline: 2px solid var(--ra-accent); outline-offset: -2px; }

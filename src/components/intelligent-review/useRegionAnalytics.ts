@@ -28,7 +28,7 @@ export const REPORT_TYPE = "CSOP";
 export const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
 
 // Focus areas the parser tags programs with (same labels as FOCUS_KEYWORDS in extract.py).
-// Always shown in "Programs by focus area", even when a focus has 0 programs.
+// Always shown in "Programs by focus area", even when a focus has 0 programs (Unclassified too, listed last).
 export const FOCUS_AREAS = ["IEC", "Youth", "Anti-drug", "Women/Children", "Barangay"];
 export const UNCLASSIFIED = "Unclassified";
 
@@ -385,7 +385,7 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
     // focus areas: every known focus (0 included), then any other label, Unclassified last.
     // A program counts under each focus area it is tagged with (focus_tags), so the bars can
     // add up to more than the number of programs. Each row carries its programs for the modal.
-    const focusMap = Object.fromEntries(FOCUS_AREAS.map((f) => [f, []]));
+    const focusMap = Object.fromEntries([...FOCUS_AREAS, UNCLASSIFIED].map((f) => [f, []]));
     progs.forEach((p) => {
       const tags = Array.isArray(p.focus_tags) && p.focus_tags.length ? p.focus_tags : [p.focus];
       [...new Set(tags.map(normFocus))].forEach((f) => (focusMap[f] ??= []).push(p));
@@ -395,7 +395,7 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
     const others = Object.keys(focusMap).filter((f) => !FOCUS_AREAS.includes(f) && f !== UNCLASSIFIED);
     const byFocus = [
       ...[...FOCUS_AREAS, ...others].map(focusRow).sort((x, y) => y.programs - x.programs),
-      ...(focusMap[UNCLASSIFIED] ? [focusRow(UNCLASSIFIED)] : []),
+      focusRow(UNCLASSIFIED), // always listed (0 when every program has a focus) so it can be opened
     ];
 
     // community measures: one row per measure, value per quarter

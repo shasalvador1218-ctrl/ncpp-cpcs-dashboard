@@ -270,7 +270,11 @@ function FocusProgramsModal({ row, period, onClose }) {
             </table>
           </div>
         ) : (
-          <div className="ra-empty">No programs under {row.focus} in approved CSOP reports for this period.</div>
+          <div className="ra-empty">
+            {row.focus === "Unclassified"
+              ? "Every program in this period has a focus area."
+              : `No programs under ${row.focus} in approved CSOP reports for this period.`}
+          </div>
         )}
       </div>
     </div>
@@ -349,7 +353,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
           </Card>
 
           {tableView ? (
-            <TablesView a={a} />
+            <TablesView a={a} onFocusSelect={(r) => setFocusOpen(r.focus)} />
           ) : (
             <div className="ra-grid">
               <Card title="Programs reported per quarter" subtitle="From the approved CSOP report of each quarter">
@@ -493,7 +497,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
   );
 }
 
-function TablesView({ a }) {
+function TablesView({ a, onFocusSelect }) {
   return (
     <div className="ra-grid">
       <Card title="Per quarter">
@@ -506,10 +510,16 @@ function TablesView({ a }) {
           ))}</tbody>
         </table>
       </Card>
-      <Card title="Programs by focus area">
-        <table className="ra-table">
+      <Card title="Programs by focus area" subtitle="Click a focus area to see its programs">
+        <table className="ra-table ra-table--click">
           <thead><tr><th>Focus area</th><th className="ra-num">Programs</th></tr></thead>
-          <tbody>{a.byFocus.map((r) => (<tr key={r.focus}><td>{r.focus}</td><td className="ra-num">{r.programs}</td></tr>))}</tbody>
+          <tbody>{a.byFocus.map((r) => (
+            <tr key={r.focus} onClick={() => onFocusSelect(r)} tabIndex={0}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onFocusSelect(r))}
+              aria-label={`Show ${r.programs} program(s) under ${r.focus}`}>
+              <td><span className="ra-linklike">{r.focus}</span></td><td className="ra-num">{r.programs}</td>
+            </tr>
+          ))}</tbody>
         </table>
       </Card>
       <Card title="Programs by City/Province">
