@@ -139,6 +139,24 @@ export default function ExecutiveReview({
     commended: docs.filter((d) => latestDecision(d.id) === "Commended").length,
   };
 
+  // The region's email is sent by the database trigger a moment after the feedback is saved.
+  // Re-read a feedback row so its email status ("Emailed to …" / "Email failed") shows up.
+  async function refreshRow(id) {
+    if (!supabase) return;
+    const { data } = await supabase.from(FEEDBACK_TABLE).select("*").eq("id", id).maybeSingle();
+    if (data) setFeedback((list) => list.map((x) => (x.id === id ? data : x)));
+    return data;
+  }
+  function watchEmail(id) {
+    [2500, 6000, 12000].forEach((ms) => setTimeout(() => void refreshRow(id), ms));
+  }
+  async function retryEmail(id) {
+    setFeedback((list) => list.map((x) => (x.id === id ? { ...x, email_status: "sending", email_error: null } : x)));
+    const { error } = await supabase.functions.invoke("notify-region-feedback", { body: { feedback_id: id, retry: true } });
+    if (error) { try { console.warn((await error.context.json()).error); } catch { /* ignore */ } }
+    await refreshRow(id);
+  }
+
   async function submit() {
     if (!sel || !draft.trim()) return;
     const row = {
@@ -157,6 +175,7 @@ export default function ExecutiveReview({
         const { data, error } = await supabase.from(FEEDBACK_TABLE).insert(row).select().single();
         if (error) throw error;
         setFeedback((f) => [...f, data]);
+        if (data.author_role === "executive") watchEmail(data.id);
       } else {
         setFeedback((f) => [...f, { ...row, id: `local-${Date.now()}` }]);
       }
@@ -316,6 +335,9 @@ export default function ExecutiveReview({
                             <span className="ra-muted er-thread__time">{fmtTime(f.created_at)}</span>
                           </div>
                           <p>{f.comment}</p>
+                          {f.author_role === "executive" && supabase && (
+                            <EmailStatus f={f} regionLabel={regionLabel} onRetry={() => void retryEmail(f.id)} />
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -337,7 +359,7 @@ export default function ExecutiveReview({
                       <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={3}
                         placeholder={`Feedback to ${regionLabel}…`} />
                       <div className="er-compose__foot">
-                        <span className="ra-muted">Visible to {regionLabel} and CPCS validators</span>
+                        <span className="ra-muted">Visible to {regionLabel} and CPCS validators · {regionLabel} is notified by email</span>
                         <button className="er-send" disabled={!draft.trim() || saving} onClick={submit}>
                           {saving ? "Sending…" : "Send feedback"}
                         </button>
@@ -365,6 +387,26 @@ export default function ExecutiveReview({
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------- email status line */
+function EmailStatus({ f, regionLabel, onRetry }) {
+  const st = f.email_status;
+  if (!st || st === "skipped") return null;
+  if (st === "pending" || st === "sending") return <div className="er-mail">✉ Emailing {regionLabel}…</div>;
+  if (st === "sent") {
+    return (
+      <div className="er-mail is-sent" title={f.email_to ?? ""}>
+        ✉ Emailed to {regionLabel}{f.email_to ? ` (${f.email_to})` : ""} · {fmtTime(f.email_sent_at)}
+      </div>
+    );
+  }
+  return (
+    <div className="er-mail is-failed" role="alert">
+      ⚠ Email not sent{f.email_error ? `: ${f.email_error}` : ""}
+      <button type="button" onClick={onRetry}>Retry</button>
     </div>
   );
 }
