@@ -16,7 +16,7 @@ const rows = [
     id: "draft-upload",
     icon: Plus,
     area: "Regional Draft Upload",
-    data: "Regional self-check CSOP reports",
+    data: "Self-check of CSOP drafts — nothing is saved",
     caps: true,
     cta: true,
   },
@@ -88,7 +88,7 @@ function Index() {
           <div className="flex items-center gap-4">
             <Diamond className="h-8 w-8 shrink-0 text-glow" /> Dashboard Area
           </div>
-          <div className="text-right sm:pr-6">What Data is Stored Here?</div>
+          <div className="text-right sm:pr-6">What Happens Here?</div>
         </div>
 
         <ul className="mt-4 space-y-4" onMouseLeave={() => setActive(null)}>
