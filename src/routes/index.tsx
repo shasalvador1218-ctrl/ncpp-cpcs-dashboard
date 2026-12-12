@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import napolcomSeal from "../assets/napolcom.png";
 
-import { ArrowRight, Bot, CheckSquare, Diamond, Plus, X } from "lucide-react";
+import { ArrowRight, Bot, CheckSquare, Diamond, Home, Plus } from "lucide-react";
 
 import { RegionalAccessModal } from "@/components/regional-access-modal";
 import OfficialMatrixGate from "@/components/OfficialMatrixGate";
@@ -180,12 +180,13 @@ function Index() {
             <button
               type="button"
               onClick={() => setMatrixOpen(false)}
-              className="absolute right-4 top-4 z-10 p-2 text-slate-400 hover:text-white rounded-lg bg-slate-900 border border-slate-700 transition-colors"
-              aria-label="Close Official Matrix Modal"
+              className="sticky top-4 z-20 ml-auto mr-4 mt-4 flex w-fit items-center gap-2 shadow-lg rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-200 transition-colors hover:border-glow/60 hover:text-white"
+              aria-label="Back to the landing page"
             >
-              <X className="h-5 w-5" />
+              <Home className="h-4 w-4" />
+              Home
             </button>
-            <div className="p-2 pt-16 sm:p-4 sm:pt-16">
+            <div className="p-2 pt-2 sm:p-4 sm:pt-2">
               <OfficialMatrixGate
                 requireFreshSignIn
                 onBack={() => setMatrixOpen(false)}
@@ -204,12 +205,13 @@ function Index() {
             <button
               type="button"
               onClick={() => setReviewOpen(false)}
-              className="absolute right-4 top-4 z-10 p-2 text-slate-400 hover:text-white rounded-lg bg-slate-900 border border-slate-700 transition-colors"
-              aria-label="Close Intelligent Data Review"
+              className="sticky top-4 z-20 ml-auto mr-4 mt-4 flex w-fit items-center gap-2 shadow-lg rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-200 transition-colors hover:border-glow/60 hover:text-white"
+              aria-label="Back to the landing page"
             >
-              <X className="h-5 w-5" />
+              <Home className="h-4 w-4" />
+              Home
             </button>
-            <div className="p-2 pt-16 sm:p-4 sm:pt-16">
+            <div className="p-2 pt-2 sm:p-4 sm:pt-2">
               <OfficialMatrixGate
                 requireFreshSignIn
                 onBack={() => setReviewOpen(false)}
