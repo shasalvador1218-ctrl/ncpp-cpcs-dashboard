@@ -447,6 +447,7 @@ export default function RegionalAnalytics({ supabase, regionCode = "R2", regionL
                     </table>
                   </div>
                 ) : <Empty />}
+                <p className="ra-foot">Will auto-populate from the submitted Regional Crime Assessment Report (RCAR) once RCAR is added to the portal.</p>
               </Card>
             </div>
           )}
