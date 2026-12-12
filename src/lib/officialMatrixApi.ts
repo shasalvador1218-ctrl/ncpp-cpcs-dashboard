@@ -10,6 +10,8 @@ export const REPORT_TYPES = ["CSOP", "RTCCPCJ", "RCCPIP", "AR"] as const;
 export interface Validator {
   email: string;
   full_name: string;
+  /** Set for a Regional Office login: the only region this account may see. CPCS validators have none. */
+  region_code?: string | null;
 }
 
 export interface OfficialReport {
@@ -88,6 +90,8 @@ export function currentQuarter(): Quarter {
 
 /** Returns the validator for the signed-in email, or null if not authorized. */
 export async function fetchValidator(): Promise<Validator | null> {
+  // A Regional Office email is never a CPCS validator, even if it is also listed in validators.
+  if (await fetchRegionalUser()) return null;
   const { data, error } = await supabase
     .from("validators")
     .select("email, full_name")
@@ -95,6 +99,26 @@ export async function fetchValidator(): Promise<Validator | null> {
     .maybeSingle();
   if (error || !data) return null;
   return data as Validator;
+}
+
+/** The signed-in Regional Office (regional_focal_persons), locked to its own region. */
+export async function fetchRegionalUser(): Promise<Validator | null> {
+  // CPCS validators may read the whole list, so always match the signed-in email.
+  const { data: auth } = await supabase.auth.getUser();
+  const email = auth.user?.email?.toLowerCase();
+  if (!email) return null;
+  const { data, error } = await supabase
+    .from("regional_focal_persons")
+    .select("email, full_name, region_code")
+    .eq("email", email)
+    .eq("active", true)
+    .maybeSingle();
+  if (error || !data) return null;
+  return {
+    email: data.email,
+    full_name: data.full_name || `${regionName(data.region_code)} Regional Office`,
+    region_code: data.region_code,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -205,7 +229,7 @@ export async function saveReport(input: SaveReportInput): Promise<OfficialReport
     }
     if (/official_reports_region_code_report_type_year_quarter_key/i.test(error.message)) {
       throw new Error(
-        "The database still allows only one report per region and period. Run sql/02_allow_multiple_uploads.sql in Supabase, then try again.",
+        "A report for this region and period is already on file, and a second upload is not allowed yet. Please contact the administrator.",
       );
     }
     throw new Error(error.message);

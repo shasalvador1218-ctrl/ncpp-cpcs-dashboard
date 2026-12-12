@@ -28,10 +28,14 @@ interface Props {
 }
 
 export default function IntelligentReviewPortal({ validator, defaultRegion = "R2" }: Props) {
+  // A Regional Office login sees only its own region; CPCS validators can pick any region.
+  const lockedRegion = validator?.region_code ?? null;
+  const regionOptions = lockedRegion ? REGION_OPTIONS.filter(([c]) => c === lockedRegion) : REGION_OPTIONS;
   const [tab, setTab] = useState<Tab>("analytics");
-  const [region, setRegion] = useState(defaultRegion);
+  const [region, setRegion] = useState(lockedRegion ?? defaultRegion);
   const [ask, setAsk] = useState<AskContext | null>(null);
   const regionLabel = REGION_OPTIONS.find(([c]) => c === region)?.[1] ?? region;
+  const reviewRole = lockedRegion ? "regional" : "executive";
 
   return (
     <div className="ir">
@@ -48,8 +52,11 @@ export default function IntelligentReviewPortal({ validator, defaultRegion = "R2
         </div>
         <label className="ra-select ir-region">
           <span>Region</span>
-          <select value={region} onChange={(e) => setRegion(e.target.value)}>
-            {REGION_OPTIONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          <select value={region} onChange={(e) => setRegion(e.target.value)} disabled={!!lockedRegion}
+            title={lockedRegion ? "Your Regional Office account can only view its own region" : undefined}>
+            {(regionOptions.length ? regionOptions : [[region, regionLabel]]).map(([code, label]) => (
+              <option key={code} value={code}>{label}</option>
+            ))}
           </select>
         </label>
       </div>
@@ -59,7 +66,7 @@ export default function IntelligentReviewPortal({ validator, defaultRegion = "R2
           onAskNcpp={() => setAsk("analytics")} />
       ) : (
         <ExecutiveReview key={region} supabase={supabase} regionCode={region} regionLabel={regionLabel}
-          role="executive" currentUser={{ name: validator?.full_name || validator?.email }}
+          role={reviewRole} currentUser={{ name: validator?.full_name || validator?.email }}
           onAskNcpp={() => setAsk("executive")} />
       )}
 

@@ -229,6 +229,7 @@ function Index() {
                 title="Intelligent Data Review Access"
                 description="Sign in to view CSOP report analytics, executive review and Ask NCPP insights drawn from the validated regional reports."
                 areaName="the Intelligent Data Review"
+                allowRegional
               >
                 {(validator) => <IntelligentReviewPortal validator={validator} />}
               </OfficialMatrixGate>

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 // Expects src/lib/supabaseClient.ts (included). If your app already has a
 // Supabase client file, point this import at it instead.
 import { supabase } from "../lib/supabaseClient";
-import { fetchValidator, type Validator } from "../lib/officialMatrixApi";
+import { fetchRegionalUser, fetchValidator, type Validator } from "../lib/officialMatrixApi";
 import "./OfficialMatrixLogin.css";
 
 type Props = {
@@ -30,6 +30,8 @@ type Props = {
   description?: string;
   /** Short area name used in messages, e.g. "the Official Matrix". */
   areaName?: string;
+  /** Also let Regional Office emails (regional_focal_persons) in, locked to their own region. */
+  allowRegional?: boolean;
 };
 
 const UNLOCK_KEY = "ncpp_matrix_unlocked";
@@ -45,7 +47,11 @@ export default function OfficialMatrixGate({
   title = "Official Matrix Access",
   description = "Sign in to view and manage the final, human-validated Community Service-Oriented Regional Report records.",
   areaName = "the Official Matrix",
+  allowRegional = false,
 }: Props) {
+  // CPCS validator first; a Regional Office only where this area allows it.
+  const findAccount = async () => (await fetchValidator()) ?? (allowRegional ? await fetchRegionalUser() : null);
+
   const [checking, setChecking] = useState(true);
   const [authed, setAuthed] = useState(false);
   const [userEmail, setUserEmail] = useState("");
@@ -69,7 +75,7 @@ export default function OfficialMatrixGate({
 
       if (data.session && unlocked) {
         // A saved session still has to belong to an authorized validator.
-        const v = await fetchValidator();
+        const v = await findAccount();
         if (!active) return;
         if (v) {
           setValidator(v);
@@ -119,11 +125,11 @@ export default function OfficialMatrixGate({
       const msg = signInError?.message ?? "";
       if (/email not confirmed/i.test(msg)) {
         setError(
-          "This email has not been confirmed yet. Ask the administrator to confirm the account in Supabase (Authentication > Users).",
+          "This account has not been activated yet. Please contact the administrator.",
         );
       } else if (/invalid login credentials/i.test(msg)) {
         setError(
-          "Invalid email or password. If this account was just created, check that it exists under Authentication > Users in Supabase.",
+          "Invalid email or password. Please try again, or contact the administrator if you need access.",
         );
       } else {
         setError(msg ? `Sign-in failed: ${msg}` : "Sign-in failed. Please try again.");
@@ -132,7 +138,7 @@ export default function OfficialMatrixGate({
     }
 
     // Email verification: the signed-in email must be on the validators list.
-    const v = await fetchValidator();
+    const v = await findAccount();
     if (!v) {
       await supabase.auth.signOut();
       setPassword("");
