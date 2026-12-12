@@ -77,13 +77,23 @@ function Index() {
           (NCPP)
         </h1>
         <div className="mx-auto mt-4 h-0.5 w-64 bg-linear-to-r from-transparent via-gold to-transparent" />
-        <p className="mt-5 text-center text-base font-semibold italic tracking-wide text-glow/90 sm:text-lg">
-          Strengthening Community-Based Crime Prevention Initiatives
-        </p>
-        <p className="mx-auto mt-8 max-w-4xl text-center text-lg font-bold uppercase leading-snug tracking-[0.12em] text-glow sm:text-2xl">
-          Community Service-Oriented Regional Report - Operation and Monitoring
-          Logs
-        </p>
+        {/* Report title banner */}
+        <div className="mt-8">
+          <div className="relative">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-linear-to-r from-transparent via-[oklch(0.78_0.12_200/0.7)] to-transparent"
+          />
+          <div className="relative mx-auto w-fit max-w-full rounded-2xl border border-[oklch(0.78_0.12_200/0.45)] bg-linear-to-b from-[oklch(0.3_0.06_235)] to-[oklch(0.22_0.05_245)] px-6 py-4 shadow-[0_0_28px_-6px_oklch(0.78_0.12_200/0.55),inset_0_1px_0_oklch(1_0_0/0.08)] sm:px-10 sm:py-5">
+            <h2 className="text-center text-xl font-extrabold uppercase leading-tight tracking-[0.04em] sm:text-3xl">
+              <span className="text-gold [text-shadow:0_0_18px_oklch(0.82_0.14_85/0.35)]">Community Service Oriented Policing (CSOP)</span>
+            </h2>
+          </div>
+          </div>
+          <p className="mt-4 text-center text-sm font-medium tracking-wide text-foreground/80 sm:text-lg">
+            Operation &amp; Monitoring Logs — Strengthening Community-Based Crime Prevention Initiatives
+          </p>
+        </div>
         <div className="mt-5 grid grid-cols-2 items-center gap-4 rounded-2xl bg-(image:--gradient-header) px-6 py-5 text-lg font-bold sm:text-2xl">
           <div className="flex items-center gap-4">
             <Diamond className="h-8 w-8 shrink-0 text-glow" /> Dashboard Area
