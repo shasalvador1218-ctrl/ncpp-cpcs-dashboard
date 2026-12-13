@@ -289,19 +289,25 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
   const [raw, setRaw] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Bumped every few seconds while a report is still being read, to refresh without a spinner.
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
+    const silent = refreshTick > 0;
+    if (!silent) setLoading(true);
     setError(null);
     const p = supabase ? fetchFromSupabase(supabase, regionCode, year) : Promise.resolve(mockData(regionCode, year));
     p.then((d) => alive && setRaw(d))
-      .catch((e) => alive && setError(e))
-      .finally(() => alive && setLoading(false));
+      .catch((e) => alive && !silent && setError(e))
+      .finally(() => alive && !silent && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [supabase, regionCode, year]);
+  }, [supabase, regionCode, year, refreshTick]);
+
+  // A new region/year starts a normal (non-silent) load.
+  useEffect(() => setRefreshTick(0), [supabase, regionCode, year]);
 
   // One normalised list of CSOP submissions (upload + its extraction)
   const data = useMemo(() => {
@@ -326,7 +332,7 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
           validated_at: reviewed ?? null,
           validator_name: (u.status ? u.validator_name : e?.validator_name) ?? null,
           validator_comment: (u.status ? u.validator_comment : e?.validator_comment) ?? null,
-          parseNote: !e ? "Not read by the parser yet" : e.error ? `Parser could not read the file: ${e.error}` : null,
+          parseNote: !e ? "Reading the report… this page updates automatically" : e.error ? `Parser could not read the file: ${e.error}` : null,
           status: STATUS_LABEL[statusKey] || statusKey,
           statusKey,
           checks,
@@ -343,6 +349,21 @@ export function useRegionAnalytics({ supabase, regionCode, year, quarter = "All"
     });
     return { ...raw, documents };
   }, [raw]);
+
+  // Live update: while any upload has not been read by the parser yet, check again every 5 seconds
+  // (the live parser reads new uploads within about 10 seconds). Stops after 10 minutes.
+  const waitingForParser = Boolean(
+    supabase && raw && raw.uploads.some((u) => !raw.extractions.some((e) => e.upload_id === u.id)),
+  );
+  useEffect(() => {
+    if (!waitingForParser) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > 10 * 60 * 1000) return clearInterval(timer);
+      setRefreshTick((t) => t + 1);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [waitingForParser]);
 
   const analytics = useMemo(() => {
     if (!data) return null;
