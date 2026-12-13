@@ -70,6 +70,7 @@ type ScanResult = {
 
 type ConfirmationState =
   | { status: "idle" }
+  | { status: "awaiting_confirmation"; missing: string[] }
   | { status: "sending" }
   | { status: "sent"; to: string; subject: string; text: string; checkedAt: string; replyTo: string }
   | { status: "not_sent"; message: string };
@@ -239,6 +240,9 @@ export function RegionalAccessModal({
   const confirmedResult = React.useRef<ScanResult | null>(null);
   const [emailPopupOpen, setEmailPopupOpen] = React.useState(false);
   const [mismatchNotice, setMismatchNotice] = React.useState<MismatchNotice | null>(null);
+  // Set when the region ticks "I confirm this report covers …" for a report that does not state its quarter/year.
+  const [periodConfirmed, setPeriodConfirmed] = React.useState(false);
+  const [periodTick, setPeriodTick] = React.useState(false);
 
   const readController = React.useRef<AbortController | null>(null);
   const generation = React.useRef(0);
@@ -280,6 +284,8 @@ export function RegionalAccessModal({
     setEvidenceOpen(false);
     setConfirmation({ status: "idle" });
     setEmailPopupOpen(false);
+    setPeriodConfirmed(false);
+    setPeriodTick(false);
   }, [stopScan]);
 
   const clearDraft = React.useCallback(() => {
@@ -500,6 +506,15 @@ export function RegionalAccessModal({
   React.useEffect(() => {
     if (scan !== "done" || !result || !allPassed || !result.fileName) return;
     if (confirmedResult.current === result) return;
+    // A report that does not state its quarter or year is only confirmed after the region ticks the box.
+    const periodUnstated = [
+      ...(result.quarterCheck.status === "not_stated" ? ["quarter"] : []),
+      ...(result.yearCheck.status === "not_stated" ? ["year"] : []),
+    ];
+    if (periodUnstated.length && !periodConfirmed) {
+      setConfirmation({ status: "awaiting_confirmation", missing: periodUnstated });
+      return;
+    }
     confirmedResult.current = result;
     if (!email.trim()) {
       setConfirmation({
@@ -519,6 +534,8 @@ export function RegionalAccessModal({
             quarter: result.quarter,
             year: result.year,
             file_name: result.fileName,
+            period_unstated: periodUnstated,
+            period_confirmed: periodUnstated.length > 0 && periodConfirmed,
           },
         });
         if (cancelled) return;
@@ -546,7 +563,7 @@ export function RegionalAccessModal({
     return () => {
       cancelled = true;
     };
-  }, [scan, result, allPassed, email]);
+  }, [scan, result, allPassed, email, periodConfirmed]);
 
   const showJumpButton =
     (scan === "done" && Boolean(result)) ||
@@ -1015,6 +1032,44 @@ export function RegionalAccessModal({
                         {confirmation.status !== "idle" && (
                           <div className="border-t border-gold/20 pt-3" role="status" aria-live="polite">
                             <p className="font-semibold text-gold">Confirmation email</p>
+                            {confirmation.status === "awaiting_confirmation" && (
+                              <div className="mt-2 rounded-md border border-gold/50 bg-gold/10 p-3 text-xs">
+                                <p className="flex items-start gap-2 font-semibold text-gold">
+                                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                  <span>
+                                    The report does not state its {confirmation.missing.join(" or ")}. Confirm the reporting period
+                                    before the confirmation email is sent.
+                                  </span>
+                                </p>
+                                <label className="mt-3 flex cursor-pointer items-start gap-2 text-foreground">
+                                  <input
+                                    type="checkbox"
+                                    checked={periodTick}
+                                    onChange={event => setPeriodTick(event.target.checked)}
+                                    className="mt-0.5 h-4 w-4 shrink-0 accent-gold"
+                                  />
+                                  <span>
+                                    I confirm this report covers{" "}
+                                    <span className="font-semibold">
+                                      {result ? `${({ Q1: "1st", Q2: "2nd", Q3: "3rd", Q4: "4th" } as Record<string, string>)[result.quarter] ?? result.quarter} Quarter CY ${result.year}` : ""}
+                                    </span>{" "}
+                                    for {result?.region.trim()}.
+                                  </span>
+                                </label>
+                                <p className="mt-2 text-muted-foreground">
+                                  CPCS will see that the period was confirmed by the region, not read from the report.
+                                </p>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={!periodTick}
+                                  onClick={() => setPeriodConfirmed(true)}
+                                  className={`mt-3 ${actionClass}`}
+                                >
+                                  Confirm and send
+                                </Button>
+                              </div>
+                            )}
                             {confirmation.status === "sending" && (
                               <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                                 <LoaderCircle className="h-3.5 w-3.5 motion-safe:animate-spin" />

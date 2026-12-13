@@ -18,3 +18,7 @@ create table if not exists public.selfcheck_notifications (
 create index if not exists selfcheck_notifications_email_time on public.selfcheck_notifications (lower(email), created_at desc);
 -- Only the Edge Function (service role) reads or writes this table.
 alter table public.selfcheck_notifications enable row level security;
+
+-- Applied 2026-12-13 (migration "selfcheck_notifications_period_note"):
+-- set when the report did not state its quarter/year and the region confirmed the period with the tick box.
+alter table public.selfcheck_notifications add column if not exists period_note text;

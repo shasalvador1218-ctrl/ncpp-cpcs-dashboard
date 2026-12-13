@@ -3,9 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RegionalAccessModal } from "@/components/regional-access-modal";
 import { checkFilenamePeriod, checkReportPeriodYear, checkReportQuarter, extractReportText } from "@/lib/report-validation";
 
-vi.mock("@/lib/supabaseClient", () => ({
-  supabase: { functions: { invoke: vi.fn().mockResolvedValue({ data: { sent: false, error: "test" }, error: null }) } },
-}));
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabaseClient", () => ({ supabase: { functions: { invoke } } }));
 vi.mock("@/lib/report-validation", async importOriginal => ({
   ...(await importOriginal<typeof import("@/lib/report-validation")>()),
   extractReportText: vi.fn(),
@@ -17,7 +16,10 @@ const report = (period: string) =>
   `NATIONAL POLICE COMMISSION\nNational Capital Region (NCR)\nCOMMUNITY AND SERVICE-ORIENTED POLICING (CSOP) SYSTEM\nQUARTERLY MONITORING REPORT\nReporting Period: ${period}\nII. STATUS OF CSOP IMPLEMENTATION\n`;
 
 afterEach(cleanup);
-beforeEach(() => vi.mocked(extractReportText).mockReset());
+beforeEach(() => {
+  vi.mocked(extractReportText).mockReset();
+  invoke.mockReset().mockResolvedValue({ data: { sent: false, error: "test" }, error: null });
+});
 
 function openSelfCheck(quarter = "Q3", year = "2026") {
   render(<RegionalAccessModal open onOpenChange={vi.fn()} />);
@@ -81,6 +83,34 @@ describe("strict region / quarter / year mismatch", () => {
     upload("NCR_CSOP Report 2nd Qtr CY 2026.pdf");
     fireEvent.click(screen.getByRole("button", { name: /Reupload file/ }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("period not stated in the report", () => {
+  it("waits for the region to confirm the period before sending, then sends with the note flags", async () => {
+    vi.mocked(extractReportText).mockResolvedValue(report("3rd Quarter"));
+    openSelfCheck();
+    upload("NCR_CSOP Report 3rd Qtr.pdf");
+    await waitFor(() => expect(screen.getByText(/does not state its year/)).toBeInTheDocument());
+    expect(invoke).not.toHaveBeenCalled();
+    const send = screen.getByRole("button", { name: "Confirm and send" });
+    expect(send).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByText(/I confirm this report covers/)).toHaveTextContent("3rd Quarter CY 2026");
+    fireEvent.click(send);
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    expect(invoke.mock.calls[0]?.[1]).toMatchObject({
+      body: { period_unstated: ["year"], period_confirmed: true, quarter: "Q3", year: "2026" },
+    });
+  });
+
+  it("sends straight away when quarter and year are both stated", async () => {
+    vi.mocked(extractReportText).mockResolvedValue(report("3rd Quarter CY 2026"));
+    openSelfCheck();
+    upload("NCR_CSOP Report 3rd Qtr CY 2026.pdf");
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    expect(invoke.mock.calls[0]?.[1]).toMatchObject({ body: { period_unstated: [], period_confirmed: false } });
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 });
 

@@ -86,10 +86,20 @@ Deno.serve(async (req) => {
     const quarter = String(body.quarter ?? "").trim().toUpperCase();
     const year = String(body.year ?? "").trim();
     const fileName = String(body.file_name ?? "").trim().slice(0, 255);
+    // Parts of the reporting period the report itself does not state ("quarter", "year"),
+    // which the region then confirmed with the tick box in the self-check.
+    const periodUnstated = (Array.isArray(body.period_unstated) ? body.period_unstated : [])
+      .map((v: unknown) => String(v)).filter((v: string) => v === "quarter" || v === "year");
+    const periodConfirmed = body.period_confirmed === true;
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "A valid Regional Office email is required." }, 400);
     if (!regionLabel || !/^Q[1-4]$/.test(quarter) || !/^20\d\d$/.test(year) || !fileName) {
       return json({ error: "region, quarter, year and file_name are required." }, 400);
+    }
+
+    if (periodUnstated.length && !periodConfirmed) {
+      return json({ sent: false, reason: "period_unconfirmed",
+        error: "Confirm the reporting period in the self-check before the confirmation email is sent." }, 400);
     }
 
     // 1. The address must be a registered Regional Office email for the selected region:
@@ -138,11 +148,15 @@ Deno.serve(async (req) => {
       admin.from("selfcheck_notifications").insert({
         email, region_code: rfp.region_code, region_label: regionLabel, report_year: year, quarter,
         file_name: fileName, status, error: error?.slice(0, 500) ?? null,
+        period_note: periodNote || null,
       });
 
     // 3. Build the message.
     const period = `${prettyQuarter(quarter)} CY ${year}`;
     const checkedAt = nowManila();
+    const periodNote = periodUnstated.length
+      ? `The report does not state its ${periodUnstated.join(" or ")}. The Regional Office confirmed in the self-check that it covers ${period}.`
+      : "";
     const subject = `[Regional Draft Check passed] CSOP Report ${quarter} ${year} – ${regionLabel} – for submission to CPCS`;
 
     const text =
@@ -153,7 +167,8 @@ Deno.serve(async (req) => {
       `Report: CSOP Report – ${period}\n` +
       `File: ${fileName}\n` +
       `Region: ${regionLabel}\n` +
-      `Checked: ${checkedAt}\n\n` +
+      `Checked: ${checkedAt}\n` +
+      (periodNote ? `Note: ${periodNote}\n` : "") + `\n` +
       `Next step: send the final, signed report to ${SUBMISSION_EMAIL} for human validation by CPCS.\n\n` +
       `Please note: the self-check covers the document type, region, reporting period and file readability only. ` +
       `It is not the official validation; CPCS will review the full content once you submit it.\n\n` +
@@ -174,6 +189,7 @@ ${row("Report", `<b>CSOP Report – ${esc(period)}</b>`)}
 ${row("File", esc(fileName))}
 ${row("Region", esc(regionLabel))}
 ${row("Checked", esc(checkedAt))}
+${periodNote ? row("Note", `<span style="color:#b7791f">${esc(periodNote)}</span>`) : ""}
 </table>
 <p><b>Next step:</b> send the final, signed report to
 <a href="mailto:${esc(SUBMISSION_EMAIL)}">${esc(SUBMISSION_EMAIL)}</a> for human validation by CPCS.</p>
@@ -206,7 +222,7 @@ readability only. It is not the official validation; CPCS will review the full c
 
     await log("sent");
     // Return what was sent so the portal can show the region the exact email.
-    return json({ sent: true, to: rfp.email, subject, text, checked_at: checkedAt, reply_to: SUBMISSION_EMAIL });
+    return json({ sent: true, to: rfp.email, subject, text, checked_at: checkedAt, reply_to: SUBMISSION_EMAIL, period_note: periodNote || null });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Unexpected error." }, 500);
   }
