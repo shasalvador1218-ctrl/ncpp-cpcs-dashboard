@@ -8,8 +8,9 @@
 //   { email, region, quarter, year, file_name }
 //
 // Safeguards (the modal has no real sign-in, so the function checks everything itself):
-//   - `email` must be an ACTIVE row in regional_focal_persons, and that row's region must be
-//     the region picked in the modal. The email only ever goes to that registered address.
+//   - `email` must be a registered Regional Office email: an ACTIVE row in regional_focal_persons
+//     or a contact_email in region_contacts, registered for the region picked in the modal.
+//     The email only ever goes to that registered address.
 //   - The same file is confirmed at most once per 10 minutes, and each address gets at most
 //     20 confirmations a day (logged in selfcheck_notifications).
 //
@@ -91,16 +92,25 @@ Deno.serve(async (req) => {
       return json({ error: "region, quarter, year and file_name are required." }, 400);
     }
 
-    // 1. The address must be a registered, active Regional Focal Person for the selected region.
-    const { data: rfp } = await admin.from("regional_focal_persons")
-      .select("email, region_code, active").ilike("email", email).eq("active", true).maybeSingle();
-    if (!rfp) {
+    // 1. The address must be a registered Regional Office email for the selected region:
+    //    an active Regional Focal Person, or the region's contact email in region_contacts.
+    const [{ data: rfpRows }, { data: contactRows }] = await Promise.all([
+      admin.from("regional_focal_persons").select("email, region_code").ilike("email", email).eq("active", true),
+      admin.from("region_contacts").select("contact_email, region_code").ilike("contact_email", email),
+    ]);
+    const registered = [
+      ...(rfpRows ?? []).map((r: any) => ({ email: String(r.email), region_code: String(r.region_code) })),
+      ...(contactRows ?? []).map((r: any) => ({ email: String(r.contact_email), region_code: String(r.region_code) })),
+    ].filter((r) => r.email.trim().toLowerCase() === email); // ilike treats "_" as a wildcard, so confirm exactly
+    if (registered.length === 0) {
       return json({ sent: false, reason: "not_registered",
-        error: `${email} is not a registered Regional Office email, so no confirmation was sent.` }, 403);
+        error: `${email} is not a registered Regional Office email (Regional Focal Persons or Region Contacts), so no confirmation was sent.` }, 403);
     }
-    if (regionKey(rfp.region_code) !== regionKey(regionLabel)) {
+    const rfp = registered.find((r) => regionKey(r.region_code) === regionKey(regionLabel));
+    if (!rfp) {
+      const regions = [...new Set(registered.map((r) => r.region_code))].join(", ");
       return json({ sent: false, reason: "region_mismatch",
-        error: `${email} is registered for ${rfp.region_code}, not ${regionLabel}, so no confirmation was sent.` }, 403);
+        error: `${email} is registered for ${regions}, not ${regionLabel}, so no confirmation was sent.` }, 403);
     }
 
     // 2. Limits: one confirmation per file per 10 minutes, and a daily cap per address.

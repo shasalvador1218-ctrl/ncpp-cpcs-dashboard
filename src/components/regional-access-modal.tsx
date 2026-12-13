@@ -260,8 +260,6 @@ export function RegionalAccessModal({
     setQuarter("");
     setYear("");
     setFile(null);
-    setEmail("");
-    setPassword("");
     setError("");
     if (upload.current) upload.current.value = "";
     scrollModalTo(0);
@@ -272,8 +270,11 @@ export function RegionalAccessModal({
     if (step === "selfcheck") panel.current?.focus();
   }, [step]);
 
+  // Closing the modal signs out of the self-check; "Clear" only resets the draft and keeps the sign-in email.
   const reset = React.useCallback(() => {
     clearDraft();
+    setEmail("");
+    setPassword("");
     setStep("gateway");
   }, [clearDraft]);
 
@@ -403,6 +404,13 @@ export function RegionalAccessModal({
     if (scan !== "done" || !result || !allPassed || !result.fileName) return;
     if (confirmedResult.current === result) return;
     confirmedResult.current = result;
+    if (!email.trim()) {
+      setConfirmation({
+        status: "not_sent",
+        message: "No Regional Office email on this session. Click Back, sign in with your Regional Office email, then run the check again.",
+      });
+      return;
+    }
     let cancelled = false;
     setConfirmation({ status: "sending" });
     void (async () => {
