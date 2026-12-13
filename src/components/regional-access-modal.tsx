@@ -22,12 +22,16 @@ import { Label } from "@/components/ui/label";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   REGIONS,
+  checkFilenamePeriod,
   checkFilenameRegionAlignment,
   checkRegionAlignment,
+  checkReportPeriodYear,
+  checkReportQuarter,
   classifyCsopDocument,
   extractReportText,
   validateReportFile,
   type CsopClassification,
+  type PeriodCheck,
   type RegionAlignment,
 } from "@/lib/report-validation";
 import { supabase } from "@/lib/supabaseClient";
@@ -49,11 +53,6 @@ const selectionSchema = z.object({
   year: z.enum(YEARS),
 });
 
-type YearAlignment = {
-  passed: boolean;
-  detected: string[];
-  evidence: string;
-};
 
 type ScanResult = {
   selectionsComplete: boolean;
@@ -63,7 +62,8 @@ type ScanResult = {
   region: string;
   csop: CsopClassification;
   alignment: RegionAlignment;
-  yearAlignment: YearAlignment;
+  quarterCheck: PeriodCheck;
+  yearCheck: PeriodCheck;
   readable: boolean;
   readError: string;
 };
@@ -86,6 +86,31 @@ async function functionErrorMessage(error: unknown): Promise<string> {
     }
   }
   return error instanceof Error ? error.message : "Could not send the confirmation email.";
+}
+
+const MISMATCH_MESSAGE =
+  "Review the file attached for some mismatch information and reupload the correct file.";
+
+type MismatchNotice = { fileName: string; reasons: string[] };
+
+/** Lists what the file states that differs from the Regional Office / quarter / year selected. */
+function describeMismatches(
+  selected: { region: string; quarter: string; year: string },
+  checks: { region?: RegionAlignment; quarter?: PeriodCheck; year?: PeriodCheck },
+): string[] {
+  const reasons: string[] = [];
+  const { region, quarter, year } = checks;
+  if (region && region.detected.length > 0 && !region.passed) {
+    const other = region.detected.filter(r => r !== selected.region);
+    reasons.push(`Regional Office: selected "${selected.region.trim()}", but the file shows ${other.map(r => `"${r.trim()}"`).join(", ") || "another region"}.`);
+  }
+  if (quarter?.status === "mismatch") {
+    reasons.push(`Report Quarter: selected ${selected.quarter}, but the file shows ${quarter.detected.filter(q => q !== selected.quarter).join(", ")}.`);
+  }
+  if (year?.status === "mismatch") {
+    reasons.push(`Year: selected ${selected.year}, but the file shows ${year.detected.filter(y => y !== selected.year).join(", ")}.`);
+  }
+  return reasons;
 }
 
 type KeyPagePreview = {
@@ -213,6 +238,7 @@ export function RegionalAccessModal({
   const [confirmation, setConfirmation] = React.useState<ConfirmationState>({ status: "idle" });
   const confirmedResult = React.useRef<ScanResult | null>(null);
   const [emailPopupOpen, setEmailPopupOpen] = React.useState(false);
+  const [mismatchNotice, setMismatchNotice] = React.useState<MismatchNotice | null>(null);
 
   const readController = React.useRef<AbortController | null>(null);
   const generation = React.useRef(0);
@@ -263,6 +289,7 @@ export function RegionalAccessModal({
     setYear("");
     setFile(null);
     setError("");
+    setMismatchNotice(null);
     if (upload.current) upload.current.value = "";
     scrollModalTo(0);
   }, [clearReview, scrollModalTo]);
@@ -316,19 +343,51 @@ export function RegionalAccessModal({
       setFileError(invalid);
       return;
     }
-    // Synchronous gate: do not allocate a controller or load document readers/OCR on mismatch.
-    if (document && !checkFilenameRegionAlignment(document.name, region).passed) {
-      setFilenameMismatch(true);
+    const selectionsComplete = selectionSchema.safeParse({ region, quarter, year }).success;
+    if (document && !selectionsComplete) {
+      setFileError("Select the Regional Office, Report Quarter and Year first, then run the check.");
       return;
     }
 
-    const selectionsComplete = selectionSchema.safeParse({ region, quarter, year }).success;
+    // Removes the rejected file so the region has to attach the correct one.
+    const rejectFile = (reasons: string[]) => {
+      setFile(null);
+      if (upload.current) upload.current.value = "";
+      setMismatchNotice({ fileName: document?.name ?? "", reasons });
+    };
+
+    // Synchronous gate: do not allocate a controller or load document readers/OCR on mismatch.
+    if (document) {
+      const filenameRegion = checkFilenameRegionAlignment(document.name, region);
+      const filenamePeriod = checkFilenamePeriod(document.name, quarter, year);
+      const reasons: string[] = [];
+      if (!filenameRegion.passed) {
+        reasons.push(
+          filenameRegion.detected.length
+            ? `File name: shows ${filenameRegion.detected.map(r => `"${r.trim()}"`).join(", ")}, not "${region.trim()}".`
+            : `File name: does not show the selected Regional Office "${region.trim()}".`,
+        );
+      }
+      if (filenamePeriod.quarterConflict.length) {
+        reasons.push(`File name: shows ${filenamePeriod.quarterConflict.join(", ")}, but the selected quarter is ${quarter}.`);
+      }
+      if (filenamePeriod.yearConflict.length) {
+        reasons.push(`File name: shows ${filenamePeriod.yearConflict.join(", ")}, but the selected year is ${year}.`);
+      }
+      if (reasons.length) {
+        setFilenameMismatch(!filenameRegion.passed);
+        rejectFile(reasons);
+        return;
+      }
+    }
+
     setScan("scanning");
     const controller = new AbortController();
     readController.current = controller;
 
     let text = "";
     let readError = "";
+    let earlyMismatch = null as string[] | null;
     try {
       if (document) {
         text = await extractReportText(document, {
@@ -338,6 +397,20 @@ export function RegionalAccessModal({
           },
           onKeyPages: keyPages => {
             if (current !== generation.current || controller.signal.aborted) return;
+            // Strict gate: stop scanning as soon as the first pages state a different region, quarter or year.
+            const early = describeMismatches(
+              { region, quarter, year },
+              {
+                region: checkRegionAlignment(keyPages.text, region),
+                quarter: checkReportQuarter(keyPages.text, quarter),
+                year: checkReportPeriodYear(keyPages.text, year),
+              },
+            );
+            if (early.length) {
+              earlyMismatch = early;
+              controller.abort();
+              return;
+            }
             setKeyPagePreview({
               csop: classifyCsopDocument(keyPages.text),
               alignment: checkRegionAlignment(keyPages.text, region),
@@ -359,9 +432,23 @@ export function RegionalAccessModal({
     readController.current = null;
     setKeyPagePreview(null);
 
+    if (earlyMismatch) {
+      setScan("idle");
+      setReadProgress("");
+      rejectFile(earlyMismatch);
+      return;
+    }
+
     const readable = Boolean(text.trim()) && !readError;
     const csop = classifyCsopDocument(text);
     const alignment = checkRegionAlignment(text, region);
+    const quarterCheck = checkReportQuarter(text, quarter);
+    const yearCheck = checkReportPeriodYear(text, year);
+    const finalMismatch = describeMismatches(
+      { region, quarter, year },
+      { region: alignment, quarter: quarterCheck, year: yearCheck },
+    );
+    if (finalMismatch.length) rejectFile(finalMismatch);
     setResult({
        selectionsComplete: csop.isCsop && alignment.passed && selectionsComplete,
        fileName: document?.name ?? null,
@@ -370,6 +457,8 @@ export function RegionalAccessModal({
        year,
        csop,
       alignment,
+      quarterCheck,
+      yearCheck,
       readable,
       readError,
     });
@@ -398,7 +487,13 @@ export function RegionalAccessModal({
   };
 
   const allPassed = Boolean(
-    result && result.csop.isCsop && result.alignment.passed && result.selectionsComplete && result.readable,
+    result &&
+      result.csop.isCsop &&
+      result.alignment.passed &&
+      result.selectionsComplete &&
+      result.readable &&
+      result.quarterCheck.status !== "mismatch" &&
+      result.yearCheck.status !== "mismatch",
   );
   // Once a draft passes the self-check, email the region that it is now for submission to CPCS.
   // Sent once per check result; the Edge Function only emails the registered Regional Office address.
@@ -792,6 +887,42 @@ export function RegionalAccessModal({
                               </div>
                             )}
 
+                            {(["quarter", "year"] as const).map(kind => {
+                              const check = kind === "quarter" ? result.quarterCheck : result.yearCheck;
+                              const selected = kind === "quarter" ? result.quarter : result.year;
+                              const label = kind === "quarter" ? "Report Quarter" : "Year";
+                              return (
+                                <div key={kind} className="flex items-start gap-3">
+                                  {check.status === "match" ? (
+                                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-glow" />
+                                  ) : (
+                                    <TriangleAlert
+                                      className={`mt-0.5 h-5 w-5 shrink-0 ${check.status === "mismatch" ? "text-destructive" : "text-gold"}`}
+                                    />
+                                  )}
+                                  <div>
+                                    <p
+                                      className={`font-semibold ${
+                                        check.status === "match" ? "text-glow" : check.status === "mismatch" ? "text-destructive" : ""
+                                      }`}
+                                    >
+                                      {label} Alignment —{" "}
+                                      {check.status === "match"
+                                        ? `passed · ${selected}`
+                                        : check.status === "mismatch"
+                                          ? `MISMATCH · selected ${selected}, file shows ${check.detected.join(", ")}`
+                                          : "not stated in the file"}
+                                    </p>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {check.status === "not_stated"
+                                        ? `The report header does not state the ${label.toLowerCase()}; CPCS will confirm it on review.`
+                                        : check.evidence}
+                                    </p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+
                             <div className="flex items-start gap-3">
                               {result.alignment.passed ? (
                                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-glow" />
@@ -942,6 +1073,74 @@ export function RegionalAccessModal({
                 </p>
               </footer>
             </>
+          )}
+
+          {/* Strict mismatch pop-up: the attached file states a different region, quarter or year. */}
+          {mismatchNotice && (
+            <DialogPrimitive.Root open onOpenChange={next => { if (!next) setMismatchNotice(null); }}>
+              <DialogPrimitive.Portal>
+                <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-backdrop/80 backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in-0" />
+                <DialogPrimitive.Content
+                  role="alertdialog"
+                  aria-describedby="mismatch-message"
+                  className="fixed left-1/2 top-1/2 z-[61] flex max-h-[85vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-destructive/60 bg-panel-solid font-display text-foreground shadow-(--shadow-modal) motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95"
+                >
+                  <div className="h-1 shrink-0 bg-destructive" />
+                  <DialogPrimitive.Close asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Close"
+                      className={`absolute right-3 top-3 z-10 border border-gold/25 bg-panel-solid ${ghostGoldClass}`}
+                    >
+                      <X />
+                    </Button>
+                  </DialogPrimitive.Close>
+                  <header className="shrink-0 px-6 pb-3 pt-5 pr-16">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-destructive">Scanning stopped</p>
+                    <DialogPrimitive.Title className="mt-1 flex items-center gap-2 text-lg font-bold">
+                      <TriangleAlert className="h-5 w-5 shrink-0 text-destructive" />
+                      Mismatch found in the attached file
+                    </DialogPrimitive.Title>
+                  </header>
+                  <div className="overflow-y-auto px-6 pb-4">
+                    <p id="mismatch-message" className="rounded-md border border-destructive/60 bg-destructive/15 p-3 text-sm font-bold text-destructive">
+                      {MISMATCH_MESSAGE}
+                    </p>
+                    {mismatchNotice.fileName && (
+                      <p className="mt-3 break-all text-xs text-muted-foreground">File: {mismatchNotice.fileName}</p>
+                    )}
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                      {mismatchNotice.reasons.map(reason => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Check the Regional Office, Report Quarter and Year selected above, or attach the file for that period.
+                    </p>
+                  </div>
+                  <footer className="flex shrink-0 justify-end gap-2 border-t border-gold/20 px-6 py-3">
+                    <DialogPrimitive.Close asChild>
+                      <Button type="button" variant="ghost" className={ghostGoldClass}>
+                        Close
+                      </Button>
+                    </DialogPrimitive.Close>
+                    <Button
+                      type="button"
+                      className={actionClass}
+                      onClick={() => {
+                        setMismatchNotice(null);
+                        upload.current?.click();
+                      }}
+                    >
+                      <FileUp />
+                      Reupload file
+                    </Button>
+                  </footer>
+                </DialogPrimitive.Content>
+              </DialogPrimitive.Portal>
+            </DialogPrimitive.Root>
           )}
 
           {/* Pop-up shown once all checks are green and the confirmation email went out.

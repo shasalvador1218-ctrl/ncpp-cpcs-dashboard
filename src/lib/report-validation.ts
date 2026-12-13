@@ -165,3 +165,115 @@ export async function extractReportText(file: File, options: import("./pdf-repor
   const { extractPdfText } = await import("./pdf-report-reader");
   return extractPdfText(buffer, options);
 }
+
+// ---------------------------------------------------------------------------
+// Strict reporting-period checks (quarter + year) used by the Regional Draft Self-Check.
+// A period counts as a MISMATCH only when the file states a different quarter/year than the
+// one selected. A file that does not state it at all is reported as "not stated", not a mismatch.
+// ---------------------------------------------------------------------------
+
+export type PeriodCheck = {
+  /** "match": states the selected value; "mismatch": states a different value; "not_stated": nothing found */
+  status: "match" | "mismatch" | "not_stated";
+  detected: string[];
+  evidence: string;
+};
+
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\.?";
+const END_MONTH_QUARTER: [RegExp, string][] = [
+  [/^(?:March|Mar)/i, "Q1"], [/^(?:June|Jun)/i, "Q2"], [/^(?:September|Sept?)/i, "Q3"], [/^(?:December|Dec)/i, "Q4"],
+];
+const QUARTER_FORMS: [string, string, string, string][] = [
+  // quarter, digit, roman, ordinal forms
+  ["Q1", "1", "I", "1st|first"],
+  ["Q2", "2", "II", "2nd|second"],
+  ["Q3", "3", "III", "3rd|third"],
+  ["Q4", "4", "IV", "4th|fourth"],
+];
+
+function normalizeForPeriod(text: string): string {
+  return text.normalize("NFKC").replace(/[–—−]/g, "-").replace(/\r/g, "");
+}
+
+/** The part of the report that carries its title and general information (before the activity tables). */
+function periodHeader(text: string): string {
+  const lines = normalizeForPeriod(text).split("\n").map(l => l.trim()).filter(Boolean);
+  const stop = lines.findIndex(l => /^(?:II\.?\s+STATUS|Performance\s+Indicator|Title\s+and\s+Desc|Covered\s+Date\s+Completed)/i.test(l));
+  return lines.slice(0, stop > 0 ? Math.min(stop, 40) : 30).join("\n").slice(0, 3000);
+}
+
+function detectQuarters(text: string): { detected: string[]; evidence: string } {
+  const found = new Map<string, string>();
+  const note = (q: string, at: number, len: number) => {
+    if (!found.has(q)) found.set(q, text.slice(Math.max(0, at - 30), at + len + 40).replace(/\s+/g, " ").trim());
+  };
+  for (const [q, digit, roman, ordinals] of QUARTER_FORMS) {
+    const pattern = new RegExp(
+      `\\bQ\\s*-?\\s*${digit}\\b|\\b(?:${ordinals})\\s*-?\\s*(?:Quarter|Qtr|Qrt|Qr|Q)(?![A-Za-z])|\\bQuarter\\s*(?:No\\.?\\s*)?(?:${digit}|${roman})\\b`,
+      "gi",
+    );
+    for (const m of text.matchAll(pattern)) note(q, m.index ?? 0, m[0].length);
+  }
+  // Month ranges: "July 2026 - September 2026", "January to September 2026" (year-to-date, ends in Q3).
+  const range = new RegExp(`\\b${MONTH}(?:\\s+\\d{1,2},?)?(?:\\s+20\\d{2})?\\s*(?:-|to|through|thru)\\s*(${MONTH})`, "gi");
+  for (const m of text.matchAll(range)) {
+    const end = END_MONTH_QUARTER.find(([re]) => re.test(m[1] ?? ""));
+    if (end) note(end[1], m.index ?? 0, m[0].length);
+  }
+  // "as of September 30, 2026"
+  const asOf = new RegExp(`\\bas\\s+of\\s+(${MONTH})`, "gi");
+  for (const m of text.matchAll(asOf)) {
+    const end = END_MONTH_QUARTER.find(([re]) => re.test(m[1] ?? ""));
+    if (end) note(end[1], m.index ?? 0, m[0].length);
+  }
+  return { detected: [...found.keys()], evidence: [...found.values()][0] ?? "" };
+}
+
+const PERIOD_LINE = new RegExp(
+  `\\b(?:CY|Calendar\\s+Year|Quarter|Qtr|Reporting\\s+Period|Period\\s+Covered|Report|as\\s+of)\\b|${MONTH}\\s*(?:\\d{1,2},?\\s*)?(?:20\\d{2}\\s*)?(?:-|to|through|thru)\\s*${MONTH}`,
+  "i",
+);
+const NOT_PERIOD_LINE = /\b(?:Date\s+(?:Accomplished|Submitted|Prepared|Received)|Prepared\s+by|Submitted\s+by|Noted\s+by|Approved\s+by|Republic\s+Act|R\.?A\.?\s*No|Memorandum|Circular)\b/i;
+
+function detectYears(text: string): { detected: string[]; evidence: string } {
+  const found = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    if (!PERIOD_LINE.test(line) || NOT_PERIOD_LINE.test(line)) continue;
+    for (const m of line.matchAll(/(?<!\d)(20\d{2})(?!\d)/g)) {
+      const y = m[1];
+      if (y && !found.has(y)) found.set(y, line.trim().slice(0, 160));
+    }
+  }
+  return { detected: [...found.keys()], evidence: [...found.values()][0] ?? "" };
+}
+
+function toCheck(detected: string[], evidence: string, selected: string): PeriodCheck {
+  if (!detected.length) return { status: "not_stated", detected, evidence };
+  return { status: detected.every(v => v === selected) ? "match" : "mismatch", detected, evidence };
+}
+
+/** Quarter stated in the report header vs. the selected quarter (Q1–Q4). */
+export function checkReportQuarter(text: string, selected: string): PeriodCheck {
+  const { detected, evidence } = detectQuarters(periodHeader(text));
+  return toCheck(detected, evidence, selected);
+}
+
+/** Reporting year stated in the report header vs. the selected year. */
+export function checkReportPeriodYear(text: string, selected: string): PeriodCheck {
+  const { detected, evidence } = detectYears(periodHeader(text));
+  return toCheck(detected, evidence, selected);
+}
+
+export type FilenamePeriodCheck = { quarterConflict: string[]; yearConflict: string[] };
+
+/** A file name does not have to state the period, but if it does it must match the selection. */
+export function checkFilenamePeriod(filename: string, quarter: string, year: string): FilenamePeriodCheck {
+  const text = normalizeForPeriod(filename.replace(/\.[^.]+$/, "")).replace(/[_]+/g, " ");
+  const quarters = detectQuarters(text).detected;
+  // Dates like 20261005 or 10142026 in file names are submission dates, not the reporting year.
+  const years = [...new Set([...text.matchAll(/(?<![\d])(20\d{2})(?![\d])/g)].flatMap(m => (m[1] ? [m[1]] : [])))];
+  return {
+    quarterConflict: quarters.filter(q => q !== quarter),
+    yearConflict: years.filter(y => y !== year),
+  };
+}
