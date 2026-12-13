@@ -5,6 +5,9 @@
 //      which receives only the passages the asker's region may see, and must cite them.
 //   2. The asker's own CSOP reports (Official Matrix + parser tables) – answered straight from the
 //      database (REPORT_ANSWER_MODE=database, the default), so report content never leaves Supabase.
+//      Besides the parsed figures, every question is also searched in the full text of the region's
+//      own reports (report_text_chunks, Postgres full-text search, no AI): matching passages are
+//      shown with quarter, page and file name.
 //      Set REPORT_ANSWER_MODE=gemini (once the DPO approves) to let Gemini also phrase report answers.
 //
 // Body: { question: string, region_code?: string }      -> answer
@@ -193,6 +196,79 @@ async function reportFacts(admin: any, region: string, question: string, kinds: 
   return { items, period };
 }
 
+/* ------------------------------------------------------------------ report text search (database, no AI) */
+// Words that say nothing about WHAT to find in a report (question words, the region, the report itself).
+const SEARCH_STOP = new Set(`a an and are as at be been by can could did do does done for from give had has have held how i in
+  is it its list me my name names of on or our ours please provide report reports show tell that the their them there these this
+  those to us was we were what when where which who whom whose why will with would you your about any all also kindly
+  csop quarter quarterly q1 q2 q3 q4 first second third fourth 1st 2nd 3rd 4th year cy ncr region regional office ro national
+  capital submitted submit included include program programs activity activities project projects conducted conduct
+  implemented natin namin aming ating ang ng mga sa ano anong sino sinong saan paano ilan ba po
+  under during within regarding related concerning made done per each every between than then so if into
+  want know need see find many much number total count concern concerns issue issues active actively conducting
+  summarize summarise summary details detail overview latest recent current`.split(/\s+/).filter(Boolean));
+// A word in the question also searches for the words reports actually use.
+const SYNONYMS: Record<string, string[]> = {
+  sign: ["prepared", "reviewed", "approved", "noted", "certified"],
+  signed: ["prepared", "reviewed", "approved", "noted", "certified"],
+  signatory: ["prepared", "reviewed", "approved", "noted", "certified"],
+  signatories: ["prepared", "reviewed", "approved", "noted", "certified"],
+  signature: ["prepared", "reviewed", "approved", "noted", "certified"],
+  pumirma: ["prepared", "reviewed", "approved", "noted", "certified"],
+  students: ["student", "learners", "pupils"],
+  youth: ["youth", "kabataan", "students"],
+  drugs: ["drug", "anti-drug", "illegal"],
+  women: ["women", "vawc", "gender"],
+  children: ["children", "child", "minors"],
+  meeting: ["meeting", "meetings", "pulong"],
+  participants: ["participants", "attendees", "attended"],
+};
+
+type Concept = { word: string; alts: string[] };
+
+function searchConcepts(question: string, region: string): { concepts: Concept[]; phrases: string[] } {
+  const raw = question.toLowerCase().replace(/[’']s\b/g, "").match(/[a-z0-9]+/g) ?? [];
+  const keep = raw.map((w) => (w.length > 1 && !SEARCH_STOP.has(w) && w !== region.toLowerCase() && !/^20\d\d$/.test(w) ? w : null));
+  const concepts: Concept[] = [];
+  for (const w of keep) if (w && !concepts.some((c) => c.word === w)) concepts.push({ word: w, alts: SYNONYMS[w] ?? [] });
+  // Neighbouring kept words are also searched as a phrase ("quezon city", "school safety").
+  const phrases: string[] = [];
+  for (let i = 0; i + 1 < keep.length; i++) if (keep[i] && keep[i + 1]) phrases.push(`${keep[i]} <-> ${keep[i + 1]}`);
+  return { concepts: concepts.slice(0, 8), phrases: phrases.slice(0, 4) };
+}
+
+// Does the passage mention this concept (or one of its synonyms)? Compares word stems loosely.
+function mentions(text: string, c: Concept): boolean {
+  const t = text.toLowerCase();
+  return [c.word, ...c.alts].some((w) => t.includes(w.length > 5 ? w.slice(0, w.length - 2) : w));
+}
+
+async function reportPassages(admin: any, region: string, question: string): Promise<Item[]> {
+  const { concepts, phrases } = searchConcepts(question, region);
+  if (!concepts.length) return [];
+  const terms = [...new Set(concepts.flatMap((c) => [c.word, ...c.alts]))].map((w) => w.replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const tsquery = [...phrases, ...terms].join(" | ");
+  const year = question.match(/\b(20\d\d)\b/)?.[1];
+  const { data, error } = await admin.rpc("search_report_text", {
+    p_region: region, p_query: tsquery, p_year: year ? Number(year) : null, p_quarter: quarterIn(question), p_limit: 12,
+  });
+  if (error) throw error;
+  // Keep passages that match most of what was asked: all key words when there are 1-2, about 60% when more.
+  // A word with synonyms ("signed" -> prepared / approved / noted ...) is strong evidence and counts twice.
+  const need = concepts.length <= 2 ? concepts.length : Math.ceil(concepts.length * 0.6);
+  const scored = (data ?? [])
+    .map((r: any) => ({ ...r, hits: concepts.reduce((n, c) => n + (mentions(r.content, c) ? (c.alts.length ? 2 : 1) : 0), 0) }))
+    .filter((r: any) => r.hits >= need)
+    .sort((a: any, b: any) => b.hits - a.hits || b.rank - a.rank)
+    .slice(0, 5);
+  return scored.map((r: any) => ({
+    kind: "passage",
+    title: `${r.quarter} ${r.year} report${r.page ? ` · page ${r.page}` : ""}`,
+    lines: [String(r.snippet ?? "").replace(/\s+/g, " ").trim()],
+    source: `${r.file_name} · ${STATUS_LABEL[r.status] ?? r.status}`,
+  }));
+}
+
 /* ------------------------------------------------------------------ Gemini */
 async function gemini(path: string, body: unknown) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${path}`, {
@@ -260,8 +336,23 @@ Deno.serve(async (req) => {
 
     const intent = detectIntent(question);
 
-    // 2. Their own reports, straight from the database.
-    const report = intent.report ? await reportFacts(admin, region, question, intent.kinds) : null;
+    // 2. Their own reports, straight from the database: parsed figures for report-type questions,
+    //    plus a full-text search of the region's report text for every question.
+    let report = intent.report ? await reportFacts(admin, region, question, intent.kinds) : null;
+    const passages = await reportPassages(admin, region, question).catch((e) => {
+      console.error("report text search failed", e);
+      return [] as Item[];
+    });
+    if (passages.length) {
+      const q = quarterIn(question);
+      const y = question.match(/\b(20\d\d)\b/)?.[1];
+      report ??= { items: [], period: q && y ? `${q} ${y}` : q ?? y ?? "all submitted reports" };
+      // The passages answer the question, so drop parsed-figure items that came back empty.
+      report.items = report.items.filter((it) =>
+        !(it.kind === "programs" && /^0 programs/.test(it.title)) &&
+        !(it.lines.length === 1 && /^(No figures were stated|Nothing was reported)/.test(it.lines[0])));
+      report.items.push(...passages);
+    }
 
     // 3. CSOP materials: only passages this region may see, above the similarity threshold.
     let answer: string | null = null;
@@ -305,7 +396,8 @@ Deno.serve(async (req) => {
 
     // 4. Log for audit and feedback.
     const { data: logged } = await admin.from("kb_questions").insert({
-      user_email: email, region_code: region, question, intent: notFound ? "none" : intent.intent,
+      user_email: email, region_code: region, question,
+      intent: notFound ? "none" : passages.length && intent.intent === "materials" ? "both" : intent.intent,
       answer, sources, report_facts: report?.items ?? null, model: materialsFound ? CHAT_MODEL : null,
     }).select("id").single();
 

@@ -86,6 +86,8 @@ const PROMPTS: Record<AskContext, (r: string) => string[]> = {
     `What are the requirements for integrating CSOP into the POPS plan?`,
     `Why was ${r}'s latest CSOP report returned?`,
     `Which of ${r}'s programs this year were under Anti-drug?`,
+    `What school safety activities are in our Q3 report?`,
+    `Who signed our latest CSOP report?`,
   ],
   executive: (r) => [
     `What does the latest CSOP memorandum require from the regions?`,
@@ -113,6 +115,12 @@ async function askNcpp(body: Record<string, unknown>): Promise<Reply> {
   return data as Reply;
 }
 
+// Report passages mark the words that matched the question with **…** (from the database search).
+function Highlighted({ text }: { text: string }) {
+  const parts = text.split(/\*\*(.+?)\*\*/g);
+  return <>{parts.map((p, i) => (i % 2 ? <b key={i} className="ir-hit">{p}</b> : p))}</>;
+}
+
 function replyAsText(t: Turn): string {
   const r = t.reply ?? {};
   const out = [`Question: ${t.q}`, ""];
@@ -124,7 +132,7 @@ function replyAsText(t: Turn): string {
   }
   r.report?.items.forEach((it) => {
     out.push(`Your reports: ${it.title}`);
-    it.lines.forEach((l) => out.push(`- ${l}`));
+    it.lines.forEach((l) => out.push(`- ${l.replace(/\*\*(.+?)\*\*/g, "$1")}`));
     if (it.source) out.push(`  Source: ${it.source}`);
     out.push("");
   });
@@ -169,7 +177,9 @@ function Answer({ turn, onFeedback }: { turn: Turn; onFeedback: (v: 1 | -1) => v
           {r.report.items.map((it, i) => (
             <div key={i} className="ir-rep__item">
               <b>{it.title}</b>
-              {it.lines.length > 0 && <ul>{it.lines.map((l, j) => <li key={j}>{l}</li>)}</ul>}
+              {it.lines.length > 0 && (
+                <ul>{it.lines.map((l, j) => <li key={j}>{it.kind === "passage" ? <>“<Highlighted text={l} />”</> : l}</li>)}</ul>
+              )}
               {it.source && <small>Source: {it.source}</small>}
             </div>
           ))}
