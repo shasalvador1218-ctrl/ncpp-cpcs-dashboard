@@ -30,6 +30,7 @@ import {
   type CsopClassification,
   type RegionAlignment,
 } from "@/lib/report-validation";
+import { supabase } from "@/lib/supabaseClient";
 
 const SUBMISSION_EMAIL = "cppd.cpcs@napolcom.gov.ph";
 const QUARTERS = ["Q1", "Q2", "Q3", "Q4"] as const;
@@ -66,6 +67,26 @@ type ScanResult = {
   readable: boolean;
   readError: string;
 };
+
+type ConfirmationState =
+  | { status: "idle" }
+  | { status: "sending" }
+  | { status: "sent"; to: string }
+  | { status: "not_sent"; message: string };
+
+/** Reads the error message an Edge Function returned with a non-2xx status. */
+async function functionErrorMessage(error: unknown): Promise<string> {
+  const ctx = (error as { context?: Response }).context;
+  if (ctx && typeof ctx.json === "function") {
+    try {
+      const body = (await ctx.json()) as { error?: string };
+      if (body.error) return body.error;
+    } catch {
+      /* fall through */
+    }
+  }
+  return error instanceof Error ? error.message : "Could not send the confirmation email.";
+}
 
 type KeyPagePreview = {
   csop: CsopClassification;
@@ -189,6 +210,8 @@ export function RegionalAccessModal({
   const [readProgress, setReadProgress] = React.useState("");
   const [keyPagePreview, setKeyPagePreview] = React.useState<KeyPagePreview | null>(null);
   const [evidenceOpen, setEvidenceOpen] = React.useState(false);
+  const [confirmation, setConfirmation] = React.useState<ConfirmationState>({ status: "idle" });
+  const confirmedResult = React.useRef<ScanResult | null>(null);
 
   const readController = React.useRef<AbortController | null>(null);
   const generation = React.useRef(0);
@@ -228,6 +251,7 @@ export function RegionalAccessModal({
     setReadProgress("");
     setKeyPagePreview(null);
     setEvidenceOpen(false);
+    setConfirmation({ status: "idle" });
   }, [stopScan]);
 
   const clearDraft = React.useCallback(() => {
@@ -373,6 +397,44 @@ export function RegionalAccessModal({
   const allPassed = Boolean(
     result && result.csop.isCsop && result.alignment.passed && result.selectionsComplete && result.readable,
   );
+  // Once a draft passes the self-check, email the region that it is now for submission to CPCS.
+  // Sent once per check result; the Edge Function only emails the registered Regional Office address.
+  React.useEffect(() => {
+    if (scan !== "done" || !result || !allPassed || !result.fileName) return;
+    if (confirmedResult.current === result) return;
+    confirmedResult.current = result;
+    let cancelled = false;
+    setConfirmation({ status: "sending" });
+    void (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke("notify-selfcheck-passed", {
+          body: {
+            email,
+            region: result.region,
+            quarter: result.quarter,
+            year: result.year,
+            file_name: result.fileName,
+          },
+        });
+        if (cancelled) return;
+        if (error) {
+          setConfirmation({ status: "not_sent", message: await functionErrorMessage(error) });
+        } else if (data?.sent) {
+          setConfirmation({ status: "sent", to: String(data.to ?? email) });
+        } else {
+          setConfirmation({ status: "not_sent", message: String(data?.error ?? "Confirmation email was not sent.") });
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setConfirmation({ status: "not_sent", message: e instanceof Error ? e.message : "Confirmation email was not sent." });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [scan, result, allPassed, email]);
+
   const showJumpButton =
     (scan === "done" && Boolean(result)) ||
     (scan === "scanning" && Boolean(keyPagePreview)) ||
@@ -799,6 +861,33 @@ export function RegionalAccessModal({
                               </div>
                             )}
                           </>
+                        )}
+
+                        {confirmation.status !== "idle" && (
+                          <div className="border-t border-gold/20 pt-3" role="status" aria-live="polite">
+                            <p className="font-semibold text-gold">Confirmation email</p>
+                            {confirmation.status === "sending" && (
+                              <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                                <LoaderCircle className="h-3.5 w-3.5 motion-safe:animate-spin" />
+                                Sending confirmation to the Regional Office…
+                              </p>
+                            )}
+                            {confirmation.status === "sent" && (
+                              <p className="mt-1 flex items-start gap-2 text-xs text-glow">
+                                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  Sent to <span className="break-all font-semibold">{confirmation.to}</span>: this draft
+                                  went through the regional draft checking and is now for submission to CPCS.
+                                </span>
+                              </p>
+                            )}
+                            {confirmation.status === "not_sent" && (
+                              <p className="mt-1 flex items-start gap-2 text-xs text-gold">
+                                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                <span>Not sent: {confirmation.message}</span>
+                              </p>
+                            )}
+                          </div>
                         )}
 
                         <div className="border-t border-gold/20 pt-3">
