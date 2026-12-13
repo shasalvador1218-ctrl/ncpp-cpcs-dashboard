@@ -205,7 +205,8 @@ readability only. It is not the official validation; CPCS will review the full c
     }
 
     await log("sent");
-    return json({ sent: true, to: rfp.email });
+    // Return what was sent so the portal can show the region the exact email.
+    return json({ sent: true, to: rfp.email, subject, text, checked_at: checkedAt, reply_to: SUBMISSION_EMAIL });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Unexpected error." }, 500);
   }

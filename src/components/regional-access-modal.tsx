@@ -71,7 +71,7 @@ type ScanResult = {
 type ConfirmationState =
   | { status: "idle" }
   | { status: "sending" }
-  | { status: "sent"; to: string }
+  | { status: "sent"; to: string; subject: string; text: string; checkedAt: string; replyTo: string }
   | { status: "not_sent"; message: string };
 
 /** Reads the error message an Edge Function returned with a non-2xx status. */
@@ -212,6 +212,7 @@ export function RegionalAccessModal({
   const [evidenceOpen, setEvidenceOpen] = React.useState(false);
   const [confirmation, setConfirmation] = React.useState<ConfirmationState>({ status: "idle" });
   const confirmedResult = React.useRef<ScanResult | null>(null);
+  const [emailPopupOpen, setEmailPopupOpen] = React.useState(false);
 
   const readController = React.useRef<AbortController | null>(null);
   const generation = React.useRef(0);
@@ -252,6 +253,7 @@ export function RegionalAccessModal({
     setKeyPagePreview(null);
     setEvidenceOpen(false);
     setConfirmation({ status: "idle" });
+    setEmailPopupOpen(false);
   }, [stopScan]);
 
   const clearDraft = React.useCallback(() => {
@@ -428,7 +430,15 @@ export function RegionalAccessModal({
         if (error) {
           setConfirmation({ status: "not_sent", message: await functionErrorMessage(error) });
         } else if (data?.sent) {
-          setConfirmation({ status: "sent", to: String(data.to ?? email) });
+          setConfirmation({
+            status: "sent",
+            to: String(data.to ?? email),
+            subject: String(data.subject ?? "Regional Draft Check passed – for submission to CPCS"),
+            text: String(data.text ?? ""),
+            checkedAt: String(data.checked_at ?? ""),
+            replyTo: String(data.reply_to ?? SUBMISSION_EMAIL),
+          });
+          setEmailPopupOpen(true);
         } else {
           setConfirmation({ status: "not_sent", message: String(data?.error ?? "Confirmation email was not sent.") });
         }
@@ -932,6 +942,76 @@ export function RegionalAccessModal({
                 </p>
               </footer>
             </>
+          )}
+
+          {/* Pop-up shown once all checks are green and the confirmation email went out.
+              The X (or "Return to Home") closes the whole self-check and returns to the home page. */}
+          {emailPopupOpen && confirmation.status === "sent" && allPassed && (
+            <DialogPrimitive.Root open onOpenChange={next => { if (!next) close(false); }}>
+              <DialogPrimitive.Portal>
+                <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-backdrop/80 backdrop-blur-sm motion-safe:animate-in motion-safe:fade-in-0" />
+                <DialogPrimitive.Content
+                  aria-describedby={undefined}
+                  className="fixed left-1/2 top-1/2 z-[61] flex max-h-[85vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-glow/40 bg-panel-solid font-display text-foreground shadow-(--shadow-modal) motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95"
+                >
+                <div className="h-1 shrink-0 bg-glow" />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close and return to the home page"
+                  title="Close and return to the home page"
+                  onClick={() => close(false)}
+                  className={`absolute right-3 top-3 z-10 border border-gold/25 bg-panel-solid ${ghostGoldClass}`}
+                >
+                  <X />
+                </Button>
+
+                <header className="shrink-0 border-b border-gold/20 px-6 pb-4 pt-5 pr-16">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-glow">All checks passed</p>
+                  <DialogPrimitive.Title className="mt-1 flex items-center gap-2 text-lg font-bold">
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-glow" />
+                    Confirmation email sent to the Regional Office
+                  </DialogPrimitive.Title>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Your draft went through the regional draft checking and is now for submission to CPCS.
+                  </p>
+                </header>
+
+                <div className="overflow-y-auto px-6 py-4">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+                    <dt className="text-muted-foreground">To</dt>
+                    <dd className="break-all font-semibold">{confirmation.to}</dd>
+                    <dt className="text-muted-foreground">Reply-to</dt>
+                    <dd className="break-all">{confirmation.replyTo}</dd>
+                    <dt className="text-muted-foreground">Subject</dt>
+                    <dd className="font-semibold">{confirmation.subject}</dd>
+                    {confirmation.checkedAt && (
+                      <>
+                        <dt className="text-muted-foreground">Sent</dt>
+                        <dd>{confirmation.checkedAt}</dd>
+                      </>
+                    )}
+                  </dl>
+                  {confirmation.text && (
+                    <div className="mt-4 whitespace-pre-wrap rounded-md border border-gold/20 bg-foreground/5 p-4 text-xs leading-relaxed">
+                      {confirmation.text}
+                    </div>
+                  )}
+                </div>
+
+                <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-gold/20 px-6 py-3">
+                  <p className="text-xs text-muted-foreground">
+                    Next: send the final, signed report to{" "}
+                    <span className="break-all font-semibold text-gold">{SUBMISSION_EMAIL}</span>.
+                  </p>
+                  <Button type="button" onClick={() => close(false)} className={actionClass}>
+                    Return to Home
+                  </Button>
+                </footer>
+                </DialogPrimitive.Content>
+              </DialogPrimitive.Portal>
+            </DialogPrimitive.Root>
           )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
